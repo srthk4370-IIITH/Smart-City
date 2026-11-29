@@ -216,7 +216,7 @@ func TestFogBackoffOfflineSince(t *testing.T) {
 	st := f.Stats()
 	since := st["offline_since_unix"].(int64)
 	if since == 0 || st["online"] != false || st["consecutive_failures"] != 3 || st["retry_in_s"] != 480 ||
-		!strings.Contains(st["last_error"].(string), "adb reverse") {
+		!strings.Contains(st["last_error"].(string), "nothing listens at fog_url") {
 		t.Fatal("stats while down", st)
 	}
 	g := newFogUploader(s.dir, s.eng) // restart: the outage start survives

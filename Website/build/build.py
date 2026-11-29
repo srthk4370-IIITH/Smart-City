@@ -214,7 +214,7 @@ def page_manifest(pages_dir: Path) -> dict:
     pages = {}
     assets = []
     for f in sorted(pages_dir.rglob("*")):
-        if not f.is_file() or f.name.startswith("_") or f.suffix == ".md":
+        if not f.is_file() or f.name.startswith("_") or f.suffix in (".md", ".ini"):
             continue
         rel = f.relative_to(pages_dir).as_posix()
         if "/" not in rel and f.suffix in (".html", ".js", ".css"):
@@ -288,7 +288,7 @@ def main() -> int:
     pages_dir = SRC / "pages"
     n_pages = 0
     for f in sorted(pages_dir.rglob("*")):
-        if f.is_file() and f.suffix != ".md":
+        if f.is_file() and f.suffix not in (".md", ".ini"):  # .ini: Windows desktop.ini
             rel = "pages/" + f.relative_to(pages_dir).as_posix()
             encrypt_to(aes, f.read_bytes(), rel, out / (rel + ".enc"))
             n_pages += 1

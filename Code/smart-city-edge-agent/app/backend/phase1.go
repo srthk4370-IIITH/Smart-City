@@ -174,6 +174,9 @@ func siteScope(ix *SiteIndex, sensors []string) string {
 func (s *Server) dataHealth() map[string]any {
 	now := nowTime().Unix()
 	sim, states, _ := s.eng.Snapshot()
+	s.eng.mu.RLock()
+	live := s.eng.Live
+	s.eng.mu.RUnlock()
 	var seen map[string]int64
 	if campus != nil {
 		seen = campus.SensorAt()
@@ -199,8 +202,14 @@ func (s *Server) dataHealth() map[string]any {
 			// slider / MQTT / /api/ingest input (or the campus API down while another feed runs): the engine's own
 			// update time. Sweep 2026-11-27: with a campus URL set, live MQTT/ingest readings were reported "missing".
 			state = "fresh"
-			row["age_s"] = sim - st.Updated // engine (sensor) time on both sides
-			if sensorStale(st.Updated, sim) {
+			ref := sim // engine (sensor) time on both sides
+			if live && now > ref {
+				// 2026-11-28: right after a restart the engine replays its backlog (sim far behind now); a live
+				// reading's age is real time, else it showed -42300 s and "fresh" for a 20-min-old reading
+				ref = now
+			}
+			row["age_s"] = ref - st.Updated
+			if sensorStale(st.Updated, ref) {
 				state = "stale"
 			}
 		}

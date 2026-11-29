@@ -8,9 +8,12 @@ package main
 import (
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -107,11 +110,36 @@ func main() {
 	// header and idle timeouts stop slow or abandoned clients holding connections open; no write
 	// timeout, because /api/events is a long-lived stream
 	clockSync.onSynced = rsn.restampClock
-	startPhase1(srv) // campus API input, daily summary (phase1.go)
-	startProd(srv)   // production features (prod.go): each off unless its htpd_profile key is set
+	// (started before startProd, so the fog uploader's first post finds it listening)
+	// 2026-11-28 owner: the fog runs on the QIDK itself (no laptop, no USB): htpd_profile fog_serve=127.0.0.1:8092
+	// starts it inside this process; loopback only, so nothing outside the board can post rows
+	if *fogAddr == "" {
+		if a := profStr("fog_serve"); a != "" {
+			if h, _, err := net.SplitHostPort(a); err == nil && (h == "127.0.0.1" || h == "localhost" || h == "::1") {
+				*fogAddr = a
+			} else {
+				log.Printf("fog: fog_serve=%q ignored (only a loopback address is allowed on the board)", a)
+			}
+		}
+	}
 	if *fogAddr != "" {
 		safeGo("fog server", func() { serveFog(*fogAddr, rsn, *dir) })
 	}
+	startPhase1(srv) // campus API input, daily summary (phase1.go)
+	startProd(srv)   // production features (prod.go): each off unless its htpd_profile key is set
+	// 2026-11-28: save the engine state on a normal stop (app stop, deploy) so a restart loses nothing; the 5-min saver
+	// still covers a crash or power cut
+	sigc := make(chan os.Signal, 1)
+	signal.Notify(sigc, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		s := <-sigc
+		if err := eng.SaveState(*dir); err != nil {
+			log.Printf("edge-agent: %v: engine state save failed: %v", s, err)
+		} else {
+			log.Printf("edge-agent: %v: engine state saved", s)
+		}
+		os.Exit(0)
+	}()
 	hsrv := &http.Server{Addr: *port, Handler: srv.routes(), ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 	log.Fatal(hsrv.ListenAndServe())

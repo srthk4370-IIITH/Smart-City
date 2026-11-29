@@ -31,6 +31,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -167,7 +168,10 @@ func fogHint(err error) string {
 	s := err.Error()
 	switch {
 	case strings.Contains(s, "connection refused"):
-		return s + " (nothing listens at fog_url: on the board 127.0.0.1:8092 needs `adb reverse tcp:8092 tcp:8092` and the laptop fog server running)"
+		if profStr("fog_serve") != "" {
+			return s + " (nothing listens at fog_url: the on-board fog server (fog_serve) is not up yet or failed to start; see agent.log)"
+		}
+		return s + " (nothing listens at fog_url: set fog_serve=127.0.0.1:8092 to run the fog on this board, or point fog_url at a running fog server)"
 	case strings.Contains(s, "HTTP 503"):
 		return s + " (the fog server has no fog_ingest_token configured: it refuses every upload)"
 	case strings.Contains(s, "HTTP 401"):
@@ -370,7 +374,7 @@ func (f *fogUploader) post(ctx context.Context, rows []json.RawMessage) error {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 500 {
+	if resp.StatusCode < 500 && !fogIsSelf(req.URL.Host) {
 		noteHTTPDate(resp.Header, "fog Date header") // clocknet.go: true time whenever a trusted server answers
 	}
 	var out struct {
@@ -558,5 +562,28 @@ func serveFog(addr string, r *Reasoner, dir string) {
 	mux.Handle("/", FogHandler(r, fogKBCache))
 	log.Printf("fog: serving /v1/tool, /v1/status, /v1/ingest on %s", addr)
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	// not fatal: a taken port (e.g. a leftover `adb reverse tcp:8092`) must not take the whole edge-agent down
+	if err := srv.ListenAndServe(); err != nil {
+		log.Printf("fog: server on %s stopped: %v", addr, err)
+	}
+}
+
+// fogIsSelf: the fog at host is the one this process serves (fog_serve). Its Date header is this board's own clock, so
+// it must never count as network time (2026-11-28: the on-board fog reset the corrected clock to the 2023 RTC).
+func fogIsSelf(host string) bool {
+	self := profStr("fog_serve")
+	if self == "" {
+		return false
+	}
+	norm := func(hp string) string {
+		h, p, err := net.SplitHostPort(hp)
+		if err != nil {
+			return hp
+		}
+		if h == "localhost" || h == "::1" {
+			h = "127.0.0.1"
+		}
+		return h + ":" + p
+	}
+	return norm(host) == norm(self)
 }

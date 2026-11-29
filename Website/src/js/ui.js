@@ -2,17 +2,39 @@
 import * as charts from './charts.js';
 
 export const PAGES = [
+  { id: 'home', title: 'Home', sub: 'The project in one page' },
+  { id: 'research', title: 'Research', sub: 'How it was built and measured' },
+  { id: 'production', title: 'Production', sub: 'What runs on the board and how it holds up' },
+  { id: 'showcase', title: 'Showcase', sub: 'See it work: incidents, reports, chat' },
   { id: 'deck', title: 'Deck', sub: 'The slides, full screen' },
-  { id: 'today', title: 'Today', sub: 'What runs on the board now, with its numbers' },
-  { id: 'journey', title: 'Journey', sub: 'Sixteen steps from one slow call to evaluation day' },
-  { id: 'route', title: 'Route', sub: 'How we got here, step by step' },
-  { id: 'decisions', title: 'Decisions', sub: 'What we chose, what we rejected, why' },
-  { id: 'proofs', title: 'Proofs', sub: 'Every number, its file and its script' },
-  { id: 'rawdata', title: 'Raw data', sub: 'Every reading, breach and training window' },
-  { id: 'qa', title: 'Q&A', sub: 'The questions you will ask, answered with evidence' },
+  // reused inside sections (reachable by hash, not in the header)
+  { id: 'rawdata', title: 'Raw data', sub: 'Every reading, breach and training window', parent: 'research' },
+  { id: 'decisions', title: 'Decisions', sub: 'What we chose, what we rejected, why', parent: 'research' },
+  { id: 'qa', title: 'Q&A', sub: 'The questions you will ask, answered with evidence', parent: 'showcase' },
 ];
-export const START_HERE = ['today', 'journey', 'qa'];
-export const NEXT = { deck: 'today', today: 'journey', journey: 'route', route: 'decisions', decisions: 'qa', qa: 'proofs', proofs: 'rawdata', rawdata: 'deck', kit: 'deck' };
+/** Sub-tabs per section (WEBPLAN IA). Section pages render these with ui.subtabs(root, ui.SECTIONS[page], ctx.sub). */
+export const SECTIONS = {
+  research: [
+    { id: 'journey', label: 'Journey + Paper' }, { id: 'accuracy', label: 'Accuracy + Models' },
+    { id: 'latency', label: 'Latency + Batching' }, { id: 'datasets', label: 'Datasets + Studies' },
+    { id: 'hardware', label: 'Edge hardware & NPU' }, { id: 'didnt-work', label: "What didn't work" },
+    { id: 'safety', label: 'Safety & grounding' }, { id: 'impact', label: 'Impact & use cases' },
+    { id: 'decisions', label: 'Research decisions' },
+  ],
+  production: [
+    { id: 'architecture', label: 'Architecture' }, { id: 'features', label: 'Features' },
+    { id: 'reliability', label: 'Reliability + hardening' }, { id: 'roadmap', label: 'Real production + roadmap' },
+    { id: 'decisions', label: 'Production decisions' },
+  ],
+  showcase: [
+    { id: 'incident', label: 'Incident story' }, { id: 'player', label: 'Scenario player' },
+    { id: 'reports', label: 'AI report gallery' }, { id: 'chat', label: 'Chat & voice' },
+    { id: 'before-after', label: 'Before / after' }, { id: 'screens', label: 'Screenshots' },
+    { id: 'site-tree', label: 'Board site tree' }, { id: 'qa', label: 'Q&A' },
+  ],
+};
+export const START_HERE = ['research', 'production', 'showcase'];
+export const NEXT = { home: 'research', research: 'production', production: 'showcase', showcase: 'deck', deck: 'home', rawdata: 'research', decisions: 'research', qa: 'showcase' };
 const pageTitle = (id) => (PAGES.find((p) => p.id === id) || { title: id }).title;
 
 /** Tiny DOM helper: h('div.card', {attrs}, ...children) */
@@ -39,14 +61,8 @@ export function createUI({ data, glossary = {} }) {
 
   /** Source chip. `src` = {files:[...], script} or a dataset meta ({source_files, script}). */
   ui.sourceChip = (src = {}) => {
-    const files = src.files || src.source_files || [];
-    const script = src.script;
-    const first = files[0];
-    const a = h('a.chip.chip--source', {
-      href: first ? `#/proofs?file=${encodeURIComponent(first)}` : '#/proofs',
-      title: [...files, script ? `script: ${script}` : null].filter(Boolean).join('\n') || 'source',
-    }, h('span', { text: 'Source' }), first ? h('span.chip__file', { text: basename(first) + (files.length > 1 ? ` +${files.length - 1}` : '') }) : null);
-    return a;
+    const files = [].concat(src.files || src.source_files || []).filter(Boolean);
+    return ui.proof(files, src.script);
   };
 
   /** Generic chip: kind = ours|good|warn|bad|rejected|source */
@@ -141,7 +157,7 @@ export function createUI({ data, glossary = {} }) {
   ui.next = (from, to) => {
     const target = to || NEXT[from] || 'deck';
     return h('footer.next', null,
-      h('span.label', { text: ['qa', 'proofs', 'rawdata'].includes(from) ? 'Then' : 'Next' }),
+      h('span.label', { text: ['qa', 'rawdata', 'decisions'].includes(from) ? 'Then' : 'Next' }),
       h('a.next__link', { href: `#/${target}` }, h('span', { text: pageTitle(target) }), h('span', { text: '→', 'aria-hidden': 'true' })));
   };
 
@@ -309,6 +325,88 @@ export function createUI({ data, glossary = {} }) {
     }).catch((e) => { rest.append(ui.chip('data missing', 'warn')); console.warn('[situation]', entry.id, e); });
     return card;
   };
+
+  // ------------------------------------------------------------ v3 helpers (stream S contract)
+  /**
+   * Sub-tab bar. tabs = [{id,label}], active = ctx.sub. Links are #/<section>/<id>; section = root's data-page
+   * (or opts.section). Inserted after root's .page-hd (else prepended to root, or into opts.into) and returned.
+   */
+  ui.subtabs = (root, tabs, active, opts = {}) => {
+    const section = opts.section || (root && root.dataset && root.dataset.page) || '';
+    const cur = active || (tabs[0] && tabs[0].id);
+    const track = h('div.subtabs__track');
+    for (const t of tabs) {
+      const a = h('a', { href: `#/${section}/${encodeURIComponent(t.id)}`, 'data-tab': t.id, text: t.label });
+      if (t.id === cur) a.setAttribute('aria-current', 'page');
+      track.append(a);
+    }
+    const bar = h('nav.subtabs', { 'aria-label': opts.label || 'Sections' }, track);
+    const into = opts.into || root;
+    if (into) { const hd = into.querySelector(':scope > .page-hd'); if (hd) hd.after(bar); else into.prepend(bar); }
+    // keep the active tab in view on narrow screens
+    requestAnimationFrame(() => { const on = track.querySelector('[aria-current]'); if (on && track.scrollWidth > track.clientWidth) track.scrollLeft = on.offsetLeft - 16; });
+    return bar;
+  };
+
+  /** KPI tile. value = string or node; note optional; opts = {source, accent, unit}. */
+  ui.stat = (label, value, note, opts = {}) => h(`div.kpi${opts.accent ? '.kpi--accent' : ''}`, null,
+    h('span.kpi__label', { text: label }),
+    h('span.kpi__value', null, value != null && value.nodeType ? value : String(value ?? '—'), opts.unit ? h('small', { text: opts.unit }) : null),
+    note ? h('p.kpi__note', { text: note }) : null,
+    opts.source ? ui.proof(opts.source) : null);
+
+  /** Callout. kind = info|good|warn|bad|muted; text = string, node, or a list of them. */
+  ui.callout = (kind, text) => h(`div.note${kind && kind !== 'info' ? '.note--' + kind : ''}`, { role: 'note' },
+    h('div', null, ...[].concat(text).map((t) => (t && t.nodeType ? t : document.createTextNode(String(t ?? ''))))));
+
+  /**
+   * Figure. src = page asset path (encrypted, under src/pages/, e.g. 'research/fig1.png', resolved like ctx.asset)
+   * or a plain URL (blob:, data:, vendor/...). caption optional; opts = {alt, source}.
+   */
+  ui.figure = (src, caption, opts = {}) => {
+    const img = h('img', { alt: opts.alt || caption || '', loading: 'lazy', decoding: 'async' });
+    const frame = h('div.figure__frame', null, img);
+    const cap = caption || opts.source ? h('figcaption', null, caption || '', opts.source ? ' ' : '', opts.source ? ui.proof(opts.source) : null) : null;
+    const fig = h('figure.figure', null, frame, cap);
+    if (/^(blob:|data:|https?:|vendor\/)/.test(src)) img.src = src;
+    else if (ui._asset) ui._asset(src).then((u) => { img.src = u; }).catch(() => frame.replaceChildren(ui.chip('image missing', 'warn')));
+    else frame.replaceChildren(ui.chip('image missing', 'warn'));
+    return fig;
+  };
+
+  /** Source chip for one path or a list of paths: shows the file name; click opens the full list. */
+  ui.proof = (path, script) => {
+    const files = [].concat(path || []).filter(Boolean).map(String);
+    const first = files[0];
+    const label = first ? basename(first.split('#')[0]) + (files.length > 1 ? ` +${files.length - 1}` : '') : 'source';
+    const title = [...files, script ? `script: ${script}` : null].filter(Boolean).join('\n') || 'source';
+    return h('button.chip.chip--proof', { type: 'button', title, 'aria-label': 'Source: ' + title.replace(/\n/g, ', '),
+      onclick: (e) => { e.stopPropagation(); ui.modal('Source', h('div', null,
+        h('ul.proof-list', null, (files.length ? files : ['(not given)']).map((f) => h('li', { text: f }))),
+        script ? h('p.muted', { style: 'margin-top:12px;font-size:.86rem', text: 'Script: ' + script }) : null,
+        h('p.muted', { style: 'margin-top:12px;font-size:.8rem', text: 'Paths are relative to the project repository.' }))); } },
+      h('span.chip__file', { text: label }));
+  };
+
+  /** Reveal-on-scroll (adds .reveal, then .is-in when visible). Accepts an element, a list or a NodeList. */
+  ui.reveal = (els) => {
+    const list = (els && els.nodeType ? [els] : [...(els || [])]).filter(Boolean);
+    if (!('IntersectionObserver' in window)) { list.forEach((el) => el.classList.add('reveal', 'is-in')); return () => {}; }
+    const io = new IntersectionObserver((ents) => ents.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('is-in'); io.unobserve(en.target); } }), { rootMargin: '0px 0px -6% 0px', threshold: 0.06 });
+    list.forEach((el, i) => { el.classList.add('reveal'); el.style.transitionDelay = (i % 4) * 70 + 'ms'; io.observe(el); });
+    return () => io.disconnect();
+  };
+
+  /** Section header: eyebrow + h2 + lead. */
+  ui.secHead = (eyebrow, title, lead) => h('header.sec-hd', null,
+    eyebrow ? h('span.eyebrow', { text: eyebrow }) : null, h('h2', { text: title }), lead ? h('p', { text: lead }) : null);
+
+  /** Page header: eyebrow + h1 + lead (section pages put it first; ui.subtabs goes right after it). */
+  ui.pageHead = (eyebrow, title, lead) => h('header.page-hd', null,
+    eyebrow ? h('span.eyebrow', { text: eyebrow }) : null, h('h1', { text: title }), lead ? h('p', { text: lead }) : null);
+
+  ui.SECTIONS = SECTIONS;
+  ui.PAGES = PAGES;
 
   ui.h = h;
   return ui;

@@ -4,8 +4,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { margin: 0; padding: 0; }
 body {
   background: var(--bg);
-  background-image: radial-gradient(120% 900px at 50% 0%, #1c1d22 0%, var(--bg) 70%);
-  background-repeat: no-repeat;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--fs-body);
@@ -19,7 +17,7 @@ a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
-h1, h2, h3 { font-weight: 600; letter-spacing: -0.015em; line-height: 1.15; margin: 0; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; margin: 0; }
 p { margin: 0; }
 
 :focus { outline: none; }
@@ -44,7 +42,7 @@ p { margin: 0; }
 .page {
   max-width: var(--maxw);
   margin: 0 auto;
-  padding: 104px var(--gutter) 64px;
+  padding: calc(var(--header-h) + 40px) var(--gutter) 96px;
 }
 .section { margin: 0 0 72px; }
 .section > .label { display: block; margin-bottom: 14px; }
@@ -68,6 +66,13 @@ p { margin: 0; }
 }
 
 /* shell states */
-body.locked #app, body.locked #nav { display: none; }
+body.locked #app, body.locked #nav, body.locked .site-bg { display: none; }
 body:not(.locked) #gate { display: none; }
 .loading { padding: 140px var(--gutter); text-align: center; }
+
+/* fixed ambient backdrop (two soft orbs + grain); never on scrolling content */
+.site-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.site-bg::before, .site-bg::after { content: ""; position: absolute; border-radius: 50%; filter: blur(80px); }
+.site-bg::before { width: 70vw; height: 70vw; max-width: 900px; max-height: 900px; top: -30vw; left: -10vw; background: radial-gradient(circle, var(--orb-1), transparent 65%); }
+.site-bg::after { width: 55vw; height: 55vw; max-width: 760px; max-height: 760px; top: 10vh; right: -20vw; background: radial-gradient(circle, var(--orb-2), transparent 65%); }
+::selection { background: var(--accent-soft); color: var(--text); }

@@ -1075,7 +1075,8 @@ function updateTile(t, s) {
 
 /* sparklines: visible rows only, one row at most every 10 s, two requests at a time */
 function sparkSvg(pts, w, h2, cssVar, occ) {
-  if (!pts || pts.length < 2) return '';
+  if (!pts || !pts.length) return '';
+  if (pts.length === 1) return `<circle cx="${w - 4}" cy="${h2 / 2}" r="3" style="fill:var(${cssVar})"/>`; // one reading: still show it
   const xs = pts.map((p) => p[0]), vs = pts.map((p) => p[1]);
   const x0 = xs[0], x1 = xs[xs.length - 1] || x0 + 1;
   let mn = Math.min(...vs), mx = Math.max(...vs);
@@ -1184,7 +1185,8 @@ function pathOf(pts, X, Y, gap) {
 }
 function renderBigChart(box, s, hours, occ, height) { // height: optional, for the compact incident sensor sheet
   const pts = s.points || [];
-  if (pts.length < 2) { box.replaceChildren(h('div', { class: 'empty', text: 'Not enough data in the last ' + hours + ' h to draw a chart yet.' })); return; }
+  // owner 2026-11-29: always draw whatever readings exist (even one); only an empty series gets the text
+  if (!pts.length) { box.replaceChildren(h('div', { class: 'empty', text: 'No readings in the last ' + hours + ' h yet.' })); return; }
   const W = Math.max(320, Math.min(860, box.clientWidth - 12 || 860)), H2 = height || (W < 600 ? 290 : 360), L = W < 600 ? 50 : 62, R = 12, T = 14, B = 32;
   const t1 = pts[pts.length - 1][0], t0 = t1 - hours * 3600;
   const all = pts.map((p) => p[1]).concat((s.bollinger_upper || []).map((p) => p[1]), (s.bollinger_lower || []).map((p) => p[1]));
@@ -1851,10 +1853,10 @@ function sensorChip(inc, s) {
   h('i', { class: 'sglyph', 'aria-hidden': 'true', text: glyph }),
   h('span', { class: 'schip-t' }, h('b', { text: name }), h('span', { text: placeShort(s.location || s.node) + ' · ' + said })));
 }
-const FS = { inc: null, ref: null, opener: null, sig: '' };
+const FS = { inc: null, ref: null, opener: null, sig: '', live: null }; // live: {k, pts} readings so far when the AI window is not frozen yet
 function openSensorSheet(incId, ref, opener) {
   const fs = $('#fs'), was = !fs.hidden;
-  FS.inc = incId; FS.ref = ref; FS.opener = opener || document.activeElement; FS.sig = '';
+  FS.inc = incId; FS.ref = ref; FS.opener = opener || document.activeElement; FS.sig = ''; FS.live = null;
   fs.hidden = false;
   // Android back (WebView goBack) closes the sheet instead of leaving the tab
   if (!was) { try { history.pushState({ fs: 1 }, ''); } catch (e) { /* ignore */ } }
@@ -1866,7 +1868,7 @@ function closeSensorSheet(fromHistory) {
   const fs = $('#fs'); if (fs.hidden) return;
   fs.classList.remove('open'); fs.hidden = true;
   const op = FS.opener, ref = FS.ref;
-  FS.inc = FS.ref = FS.opener = null; FS.sig = '';
+  FS.inc = FS.ref = FS.opener = null; FS.sig = ''; FS.live = null;
   hidePop(true);
   if (!fromHistory && history.state && history.state.fs) { try { history.back(); } catch (e) { /* ignore */ } }
   // the chips are rebuilt on every refresh: hand focus back to the current chip for that sensor
@@ -1891,7 +1893,16 @@ function renderSensorSheet(force) {
   FS.sig = sig;
   const bd = $('#fs-bd'), sc = bd.scrollTop;
   const name = metricName(s.metric), occ = s.role === 'occupancy', n = (s.window || []).length;
-  const pts = (s.window || []).map((x, i) => [(s.window_end || 0) - (n - 1 - i) * 300, x]);
+  let pts = (s.window || []).map((x, i) => [(s.window_end || 0) - (n - 1 - i) * 300, x]);
+  // owner 2026-11-29: before the AI freezes its window (running incident, window null) show the live readings so far
+  const lk = inc.id + ':' + s.ref, live = n ? null : FS.live && FS.live.k === lk ? FS.live : null;
+  if (!n && !live) {
+    FS.live = { k: lk, pts: null };
+    api('/api/series?node=' + encodeURIComponent(s.node) + '&metric=' + encodeURIComponent(s.metric) + '&hours=4')
+      .then((d) => { if (FS.live && FS.live.k === lk) { FS.live.pts = d.points || []; FS.live.lim = d.limits || null; renderSensorSheet(true); } })
+      .catch(() => { if (FS.live && FS.live.k === lk) { FS.live.pts = []; renderSensorSheet(true); } });
+  }
+  if (live && live.pts) pts = live.pts;
   setText($('#fs-t'), (S.eng ? s.ref + ' · ' : '') + name + ' · ' + placeShort(s.location || s.node));
   const kv = (rows) => h('dl', { class: 'kv', style: 'margin-top:10px' }, rows.map(([k, val]) => [h('dt', { text: k }), h('dd', { text: val })]));
   const patChip = (f) => h('span', { class: 'chip', html: patIcon(f.pattern) + esc(patternPlain(f.pattern)) });
@@ -1903,7 +1914,9 @@ function renderSensorSheet(force) {
     h('p', { class: 'muted', style: 'margin:6px 0 10px', text: (s.location || '-') + (S.eng ? ' · ' + s.node : '') }),
     s.why ? h('div', { class: 'banner', style: 'margin-bottom:10px;font-weight:500;font-size:13.5px;padding:8px 12px' }, icon('info', 20), h('span', { text: 'Checked because: ' + s.why })) : null,
     chart,
-    h('p', { class: 'muted fs-cap', text: n ? 'The readings the AI looked at: ' + hm(pts[0][0]) + ' → ' + hm(pts[n - 1][0]) + ' IST (' + n + ' readings)' : 'No readings stored for this sensor.' }),
+    h('p', { class: 'muted fs-cap', text: n ? 'The readings the AI looked at: ' + hm(pts[0][0]) + ' → ' + hm(pts[n - 1][0]) + ' IST (' + n + ' readings)'
+      : pts.length ? 'Live readings so far: ' + hm(pts[0][0]) + ' → ' + hm(pts[pts.length - 1][0]) + ' IST (' + pts.length + (pts.length === 1 ? ' reading' : ' readings') + '). The AI window is not fixed yet.'
+      : live && !live.pts ? 'Loading the readings ...' : 'No readings stored for this sensor yet.' }),
     // 12 h checks for what the 4 h agent misses (longrange.go); given to the reasoner as S#.E9/E10
     (s.long_range || []).length ? h('div', { class: 'banner', style: 'margin:4px 0 10px;font-size:13.5px;padding:8px 12px;display:block' },
       h('div', { style: 'font-weight:600;margin-bottom:4px', text: 'Longer view (last 12 h)' }),
@@ -1940,7 +1953,7 @@ function renderSensorSheet(force) {
     h('summary', { text: 'Evidence ' + s.ref + '.E1..E' + (s.evidence || []).length }),
     h('ul', { class: 'evlist', style: 'padding:6px 16px 10px' }, (s.evidence || []).map((e) => h('li', {}, h('b', { text: e.ID }), h('span', { text: e.Text }))))));
   bd.replaceChildren(...out.filter(Boolean));
-  renderBigChart(chart, { points: pts, metric: name }, 4, occ, 210);
+  renderBigChart(chart, { points: pts, metric: name, limits: live && live.lim }, 4, occ, 210);
   bd.scrollTop = sc;
 }
 /* ----- detail page pieces ----- */

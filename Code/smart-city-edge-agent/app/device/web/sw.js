@@ -1,5 +1,5 @@
 /* Service worker: caches the static shell only. /api/* is never cached. */
-const CACHE = 'sce-shell-v58-1128i'; // night sweep 2026-11-27 frontend fixes
+const CACHE = 'sce-shell-v59-1129b'; // charts draw whatever readings exist
 const SHELL = ['/', '/index.html', '/app.js', '/phase1.js', '/phase1.css', '/qr.js', '/history.js', '/history.css', '/styles.css', '/manifest.json', '/icon.svg', '/icon-192.png'];
 
 self.addEventListener('install', (e) => {

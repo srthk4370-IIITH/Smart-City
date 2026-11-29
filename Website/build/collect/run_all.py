@@ -18,6 +18,7 @@ from _lib import *  # noqa
 import accuracy, agent_design, latency, hardware, refinement, app_ux, training_v2, dataset_v2, ops, timeline, extras  # noqa
 import use_case, situations, recent  # noqa
 import decision_groups, route, qa, status, today, overlay  # noqa
+import site_research, site_production, site_showcase  # noqa  (2026-11-28 site revamp)
 
 TOPICS = ["use_case", "situations", "latency", "hardware", "accuracy", "agent_design", "refinement", "training_v2", "dataset_v2", "app_ux", "ops", "timeline"]
 TOPIC_TITLES = {"use_case": "Use case: what it is for, in numbers", "situations": "Situations: measured incidents, start to report", "latency": "Latency", "hardware": "Hardware (NPU, GPU, thermals, memory)", "accuracy": "Accuracy",
@@ -188,6 +189,7 @@ def main():
     before = len(list(DATA.glob("*/*.json"))) - len(list((DATA / "raw").glob("*.json")))
     fold()
     decision_groups.main(); route.main(); qa.main(); status.main(); today.main(); overlay.main()
+    site_research.main(); site_production.main(); site_showcase.main()  # data/site/*.json for the revamped sections
     # raw-data guard over every published JSON
     problems = {}
     for p in DATA.rglob("*.json"):

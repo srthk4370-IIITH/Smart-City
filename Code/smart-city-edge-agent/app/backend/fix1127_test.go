@@ -228,3 +228,15 @@ func TestContextForPerUnitACSensor(t *testing.T) {
 		t.Fatalf("room air sensor missing from context: %v (role %s)", got, role)
 	}
 }
+
+// 2026-11-28: the on-board fog's Date header is the board's own clock and must not count as network time.
+func TestFogIsSelf(t *testing.T) {
+	t.Setenv("SCE_FOG_SERVE", "127.0.0.1:8092")
+	if !fogIsSelf("127.0.0.1:8092") || !fogIsSelf("localhost:8092") || fogIsSelf("127.0.0.1:9999") || fogIsSelf("10.0.0.5:8092") {
+		t.Fatal("fogIsSelf")
+	}
+	t.Setenv("SCE_FOG_SERVE", "")
+	if fogIsSelf("127.0.0.1:8092") {
+		t.Fatal("no fog_serve: a laptop fog through adb reverse is a real clock")
+	}
+}

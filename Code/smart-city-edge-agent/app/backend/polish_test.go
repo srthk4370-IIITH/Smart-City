@@ -222,12 +222,22 @@ func TestPolishEngineStateSaveRestore(t *testing.T) {
 	if e2.dq[key(dqNode, dqMetric)] == nil || e2.dq[key(dqNode, dqMetric)].snoozeUntil == 0 {
 		t.Fatal("snooze not restored")
 	}
-	// older than 2 h: not restored
+	// older than 2 h (2026-11-28): the readings still come back (timestamped), the episode flags do not
 	e3 := dqEngine(t)
 	e3.SetLive(time.Hour)
 	wall += 3 * 3600
-	if msg, _ := e3.RestoreState(dir, nowTime()); !strings.Contains(msg, "not restored") || stateOf(e3, dqNode, dqMetric).alerted {
-		t.Fatalf("stale state restored: %q", msg)
+	msg3, _ := e3.RestoreState(dir, nowTime())
+	if !strings.Contains(msg3, "flags older than") || stateOf(e3, dqNode, dqMetric).alerted {
+		t.Fatalf("old flags restored: %q", msg3)
+	}
+	e3.mu.RLock()
+	n3 := len(e3.series[key(dqNode, dqMetric)])
+	e3.mu.RUnlock()
+	if n3 == 0 {
+		t.Fatalf("old readings not restored: %q", msg3)
+	}
+	if st3 := stateOf(e3, dqNode, dqMetric); st3.Updated == 0 || st3.Last == nil {
+		t.Fatalf("restored last reading not shown: %+v", st3)
 	}
 }
 

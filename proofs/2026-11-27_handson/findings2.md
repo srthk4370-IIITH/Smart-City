@@ -77,3 +77,20 @@ run state kept as `state_handsonfix1128`. Run 1 outputs moved to `run1/`.
   without prompt: "AC and KH"). Owner's real voice through the board mic: "KH level 3" right once, wrong twice ("and
   pH level 3", "at pH and in 3"). Options: base.en (more accurate, slower), or a router rule for "pH level N" when no pH
   sensor is on level N.
+
+## 2026-11-28 10:00-10:55: fog on the QIDK + engine restart (owner request)
+- **Fog server on the board:** `htpd_profile fog_serve=127.0.0.1:8092` starts the fog server inside edge-agent (loopback
+  only; started before the uploader; a busy port is logged, not fatal) + `fog_ingest_token` = the board's `fog_token`.
+  Same behaviour as the laptop fog (uploads on, token checked), no laptop, no USB. Laptop fog and `adb reverse 8092`
+  removed. Verified: fog online, rows delivered, `state/fog_rows.jsonl` growing on the board.
+- **BUG found and fixed (clock):** the on-board fog's HTTP `Date` header is the board's own 2023 RTC; the network-time
+  sync trusted it and reset the corrected clock to 2023 (offset 0). `fogIsSelf`: the board's own fog is never a time
+  source (a laptop fog through adb reverse still is). Offset restored from the laptop clock; clock stays 2026 after
+  uploads. Test TestFogIsSelf.
+- **Engine restart:** readings are always restored (alert flags only when < 2 h old); state is also saved on
+  SIGTERM ("terminated: engine state saved"); the restored last reading is shown at once; a live reading's age uses
+  real time during the start-up replay. Verified: restart -> "restored 81 readings", data health `stale`, age 1728 s
+  (last reading 10:25) instead of `missing` / -42300 s.
+- **When the board gets its own network:** campus API tries `10.2.203.214:9999` first, USB relay second (automatic,
+  re-probed); Supabase goes direct first, relay second; the fog is local. With NTP the RTC becomes >= 2025 and the
+  saved offset is ignored (EdgeService). Check `/api/prod/status`: `campus.link` = wifi, `supabase.sent` rising.

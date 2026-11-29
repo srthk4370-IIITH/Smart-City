@@ -224,7 +224,7 @@ export default async function mount(ctx) {
     if (d.handbook_section) {
       const sec = String(d.handbook_section).split(';')[0].trim();
       const file = /^\d/.test(sec) ? `HANDBOOK.md#${sec}` : /^SPEC/.test(sec) ? 'Website/SPEC.md' : sec.split(' ')[0];
-      foot.append(h('a.chip.chip--source', { href: `#/proofs?file=${encodeURIComponent(file)}`, title: d.handbook_section }, h('span', { text: 'Log' }), h('span.chip__file', { text: d.handbook_section })));
+      foot.append(ui.proof(file));
     }
     foot.append(linkBtn);
     card.append(foot);

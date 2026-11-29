@@ -126,9 +126,13 @@ func (e *Engine) RestoreState(dir string, now time.Time) (string, error) {
 		return "saved engine state unreadable, ignored", nil
 	}
 	age := now.Unix() - snap.SavedAt
-	if age < 0 || age > int64(stateMaxAge.Seconds()) {
-		return fmt.Sprintf("saved engine state is %d min old (limit %d): not restored", age/60, int(stateMaxAge.Minutes())), nil
+	if age < 0 {
+		return "saved engine state is from the future (clock change): not restored", nil
 	}
+	// 2026-11-28 owner: readings are timestamped, so they are always restored (the 26 h window drops what is too old);
+	// after a restart the dashboard says "last reading HH:MM, stale" instead of "missing". The episode flags (alerted,
+	// runs, snoozes) are only trusted when the state is younger than 2 h.
+	flagsOK := age <= int64(stateMaxAge.Seconds())
 	nowB := now.Unix() / bucketSec * bucketSec
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -147,6 +151,23 @@ func (e *Engine) RestoreState(dir string, now time.Time) (string, error) {
 			}
 		}
 	}
+	// 2026-11-28: show the restored last reading at once (data health said "missing" until the next 5-min tick)
+	for k, m := range e.series {
+		st := e.states[k]
+		if st == nil || st.Updated > 0 {
+			continue
+		}
+		var lastB int64 = -1
+		for bk := range m {
+			if bk > lastB {
+				lastB = bk
+			}
+		}
+		if lastB > 0 {
+			v := m[lastB]
+			st.Last, st.Updated = &v, lastB
+		}
+	}
 	for k, m := range snap.Cnt {
 		if e.bank[k] == nil {
 			continue
@@ -159,6 +180,9 @@ func (e *Engine) RestoreState(dir string, now time.Time) (string, error) {
 		}
 	}
 	for k, f := range snap.Flags {
+		if !flagsOK {
+			break
+		}
 		st := e.states[k]
 		if st == nil {
 			continue
@@ -174,6 +198,9 @@ func (e *Engine) RestoreState(dir string, now time.Time) (string, error) {
 		fs.maintFrom, fs.maintUntil, fs.maintWhy, fs.replacedAt = f.MaintFrom, f.MaintUntil, f.MaintWhy, f.ReplacedAt
 		fs.snoozeFrom, fs.snoozeUntil, fs.snoozeWhy, fs.snoozeBy = f.SnoozeFrom, f.SnoozeUntil, f.SnoozeWhy, f.SnoozeBy
 		flags++
+	}
+	if !flagsOK {
+		return fmt.Sprintf("restored %d readings from %d min ago (sensor flags older than %d min not restored)", readings, age/60, int(stateMaxAge.Minutes())), nil
 	}
 	return fmt.Sprintf("restored %d readings and %d sensor flags from %d min ago", readings, flags, age/60), nil
 }

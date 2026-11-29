@@ -1402,6 +1402,10 @@ func (r *Reasoner) reasonV3Fallback(ctx context.Context, inc *Incident, findings
 				rc.Repairs = append(rc.Repairs, why)
 				r.log(inc, "Report guard: "+why)
 			}
+			if why := falseAgreeFix(&rep, inc); why != "" { // 2026-11-29 board INC-0015
+				rc.Repairs = append(rc.Repairs, why)
+				r.log(inc, "Report guard: "+why)
+			}
 			r.severityGuard(inc, &rep)
 			r.faultGuard(inc, &rep, findings)
 			rep.Escalation = v3Escalation(true, run.Wanted, maxCalls, run.Results, parsed.NeedsDeeper)
@@ -1506,6 +1510,24 @@ func (r *Reasoner) severityGuard(inc *Incident, rep *Report) {
 		rep.Title = warnWordRe.ReplaceAllString(rep.Title, "critical")
 		if v3CalmTitleRe.MatchString(rep.Title) {
 			rep.Title = ""
+		}
+		if b.Reasoner == "normal" {
+			calmStoryReplaced(rep, inc, what)
+		}
+		r.log(inc, "Severity guard: "+b.Guard)
+	} else if peak, fault, ok := recoveredPeak(inc.Sensors); ok && rep.Severity == "critical" {
+		// 2026-11-29 (board INC-0019): a one-off CO2 2170 ppm reading, back to 299 ppm when the report was written, was
+		// reported as "CO2 2170 ppm over the critical limit". Nothing is beyond a limit now and every flagged sensor is
+		// back inside its card: the incident is not critical any more. The rules' view (a fault sign or a warning) wins.
+		to := "warning"
+		if fault || rule == "sensor_fault" {
+			to = "sensor_fault"
+		}
+		rep.Severity, b.Final = to, to
+		b.Guard = "no reading is beyond a limit now (" + peak + "): not critical; the AI read it as critical"
+		rep.Title = strings.ToUpper(peak[:1]) + peak[1:] + placeSuffix(rep.Title)
+		if !strings.Contains(rep.Explanation, peak) {
+			rep.Explanation = strings.TrimSpace("Over now: " + peak + ". " + rep.Explanation)
 		}
 		r.log(inc, "Severity guard: "+b.Guard)
 	} else if trend, ok := trendOnlyWarning(inc.Sensors); ok && rep.Severity == "normal" && rule == "warning" {

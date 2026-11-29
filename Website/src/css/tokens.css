@@ -9,12 +9,12 @@
   color-scheme: dark;
 
   /* colours (SPEC.md) */
-  --bg: #141518;
-  --bg-deep: #0f1012;
-  --panel: #1c1d21;
-  --panel-2: #222328;
-  --line: #2a2c31;
-  --line-strong: #3a3d44;
+  --bg: #0a0b0d;
+  --bg-deep: #060708;
+  --panel: #131418;
+  --panel-2: #1a1b20;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
   --text: #e9e9ea;        /* 15.6:1 on --bg */
   --silver: #c4c6cc;      /* 10.9:1 on --bg */
   --muted: #9a9ca3;       /*  6.6:1 on --bg, 6.1:1 on --panel */
@@ -85,14 +85,72 @@
   /* space / shape */
   --gutter: clamp(16px, 4vw, 48px);
   --maxw: 1240px;
-  --radius: 14px;
+  --radius: 18px;
   --radius-pill: 999px;
-  --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-float: 0 24px 60px -24px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 
   /* motion: short fades only */
-  --fade: 180ms ease-out;
+  --fade: 220ms cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* v3 shell (stream S): surfaces, glass, motion */
+  --surface: rgba(255, 255, 255, 0.025);      /* outer bezel shell */
+  --surface-core: #111215;                    /* inner core */
+  --surface-hi: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --hair: rgba(255, 255, 255, 0.07);
+  --glass: rgba(16, 17, 20, 0.72);
+  --orb-1: rgba(76, 125, 255, 0.20);
+  --orb-2: rgba(47, 201, 180, 0.12);
+  --ink-strong: #ffffff;
+  --on-accent: #ffffff;
+  --radius-lg: 28px;
+  --radius-sm: 10px;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur: 320ms;
+  --dur-slow: 800ms;
+  --header-h: 76px;
+  --fs-hero: clamp(2.2rem, 1.2rem + 4.2vw, 4.6rem);
+  --fs-h2: clamp(1.5rem, 1.1rem + 1.6vw, 2.25rem);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root { --fade: 0ms linear; }
+  :root { --fade: 0ms linear; --dur: 0ms; --dur-slow: 0ms; }
+}
+
+/* ---- light theme (soft structuralism). Set by js/theme.js as <html data-theme="light">. ---- */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f4f1;
+  --bg-deep: #ebebe7;
+  --panel: #ffffff;
+  --panel-2: #f7f7f5;
+  --line: rgba(10, 12, 20, 0.09);
+  --line-strong: rgba(10, 12, 20, 0.18);
+  --text: #121317;
+  --silver: #3c3f47;
+  --muted: #5d6069;
+  --accent: #2f5fe0;
+  --accent-soft: rgba(47, 95, 224, 0.10);
+  --accent-text: #2552cc;
+  --alt: #8b8e96; --alt-2: #6f727a; --alt-3: #b4b6bc;
+  --good: #1d8a55; --warn: #a9690b; --bad: #c7362e;
+  --t-latency: #0a8fb0; --t-hardware: #c2620e; --t-accuracy: #1d8a55; --t-agent_design: #6b4fd1;
+  --t-refinement: #10897a; --t-training_v2: #a9690b; --t-dataset_v2: #c23d86; --t-app_ux: #2a78c2;
+  --t-ops: #c7362e; --t-timeline: #5d6069; --t-use_case: #2f5fe0;
+  --o-kept: #1d8a55; --o-replaced: #a9690b; --o-pending: #6b4fd1; --o-rejected: #b04a42;
+  --o-before: #a8544c; --o-after: #17844f;
+  --d-better: #1d8a55; --d-worse: #c7362e; --d-ns: #5d6069;
+  --sev-critical: #c7362e; --sev-warning: #a9690b; --sev-normal: #1d8a55; --sev-fault: #7a4fc9;
+  --dom-air: #2a78c2; --dom-water: #0a8fa3; --dom-power: #9a7a00; --dom-weather: #c2620e; --dom-occupancy: #c23d86; --dom-hvac: #158a64;
+  --split-train: rgba(42, 120, 194, 0.08); --split-dev: rgba(169, 105, 11, 0.09); --split-test: rgba(107, 79, 209, 0.09);
+  --win-v1: #10897a; --win-v2: #c23d86;
+  --shadow-float: 0 24px 50px -28px rgba(20, 24, 40, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --surface: rgba(10, 12, 20, 0.03);
+  --surface-core: #ffffff;
+  --surface-hi: inset 0 1px 0 rgba(255, 255, 255, 1);
+  --hair: rgba(10, 12, 20, 0.07);
+  --glass: rgba(250, 250, 248, 0.78);
+  --orb-1: rgba(47, 95, 224, 0.10);
+  --orb-2: rgba(16, 137, 122, 0.07);
+  --ink-strong: #000000;
 }

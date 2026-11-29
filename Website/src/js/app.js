@@ -1,14 +1,18 @@
-// Shell: password gate, pill nav, hash router, encrypted page loader.
+// Shell: password gate, island nav (+ mobile sheet), theme toggle, hash router with sub-tabs, encrypted page loader.
 import { unlock, lock, hasKey, lockoutRemaining, decryptText, decryptJSON, decryptBytes } from './crypto.js';
 import * as charts from './charts.js';
-import { createUI, h, PAGES } from './ui.js';
+import { createUI, h, PAGES, SECTIONS } from './ui.js';
 import { createData } from './data.js';
 import * as deck from './deck.js';
 
-const ROUTES = ['deck', 'today', 'journey', 'route', 'decisions', 'proofs', 'qa', 'kit', 'rawdata'];
+// header pages + pages reused inside sections (reachable by hash)
+const ROUTES = ['home', 'research', 'production', 'showcase', 'deck', 'rawdata', 'decisions', 'qa'];
+const DEFAULT = 'home';
 const app = document.getElementById('app');
 const gate = document.getElementById('gate');
 const nav = document.getElementById('nav');
+const sheet = document.getElementById('nav-sheet');
+const menuBtn = document.getElementById('menu');
 
 let manifest = null;
 let glossary = {};
@@ -69,6 +73,28 @@ document.getElementById('lock').addEventListener('click', () => {
   location.reload();
 });
 
+// ---------------------------------------------------------------- theme + mobile menu
+document.getElementById('theme').addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('site-theme', next); } catch (e) { /* storage blocked: theme lasts this visit */ }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', next === 'light' ? '#f4f4f1' : '#0a0b0d');
+  // charts read colours from CSS tokens at draw time: redraw the page in the new theme
+  if (!document.body.classList.contains('locked')) route({ keepScroll: true });
+});
+
+function setMenu(open) {
+  menuBtn.setAttribute('aria-expanded', String(open));
+  menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  if (open) { sheet.hidden = false; requestAnimationFrame(() => sheet.classList.add('is-open')); document.body.style.overflow = 'hidden'; }
+  else { sheet.classList.remove('is-open'); document.body.style.overflow = ''; setTimeout(() => { if (!sheet.classList.contains('is-open')) sheet.hidden = true; }, 360); }
+}
+menuBtn.addEventListener('click', () => setMenu(menuBtn.getAttribute('aria-expanded') !== 'true'));
+sheet.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuBtn.getAttribute('aria-expanded') === 'true') { setMenu(false); menuBtn.focus(); } });
+matchMedia('(min-width: 761px)').addEventListener('change', (e) => { if (e.matches) setMenu(false); });
+
 // ---------------------------------------------------------------- after unlock
 async function enter() {
   try {
@@ -83,6 +109,7 @@ async function enter() {
   }
   data = createData();
   ui = createUI({ data, glossary });
+  ui._asset = asset;
   window.SITE = { charts, ui, data, deck }; // handy in the console
   document.body.classList.remove('locked');
   route();
@@ -92,29 +119,26 @@ async function enter() {
 function parseHash() {
   const raw = (location.hash || '').replace(/^#\/?/, '');
   const [pathPart, queryPart = ''] = raw.split('?');
-  const parts = pathPart.split('/').filter(Boolean).map(decodeURIComponent);
-  const page = ROUTES.includes(parts[0]) ? parts[0] : 'deck';
-  return { page, params: parts.slice(1), query: Object.fromEntries(new URLSearchParams(queryPart)) };
+  const parts = pathPart.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+  const page = ROUTES.includes(parts[0]) ? parts[0] : DEFAULT;
+  const params = page === parts[0] ? parts.slice(1) : [];
+  // sections: first param is the sub-tab (unknown -> first tab)
+  let sub = null;
+  if (SECTIONS[page]) {
+    const tabs = SECTIONS[page];
+    sub = tabs.some((t) => t.id === params[0]) ? params[0] : tabs[0].id;
+  }
+  return { page, params, sub, query: Object.fromEntries(new URLSearchParams(queryPart)) };
 }
 
-// pages whose evidence was collected on 20 Oct (their datasets predate the reasoner and the final build)
-const ASOF = {
-  route: 'The step-by-step route below was collected on 20 Oct.',
-  decisions: 'These decisions were collected on 20 Oct; later ones (reasoner, B50, split decoding, fast path) are on the Journey page.',
-  proofs: 'Datasets here were collected on 20 Oct; later proof folders are named on the Journey page.',
-  rawdata: 'The raw-data explorer reflects the data as of 20 Oct.',
-  qa: 'Answers marked "updated 29 Oct" were rewritten for the final build; the rest date from 20 Oct.',
-};
-// pages outside the nav: their title, and which nav item they live under
-const EXTRA = { kit: { title: 'Chart kit', parent: null } };
 function setNav(page) {
-  const navPage = (EXTRA[page] && EXTRA[page].parent) || page;
-  nav.querySelectorAll('a.nav__item').forEach((a) => {
+  const p = PAGES.find((x) => x.id === page);
+  const navPage = (p && p.parent) || page;
+  document.querySelectorAll('#nav a.nav__item, #nav-sheet a').forEach((a) => {
     if (a.dataset.page === navPage) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  const p = PAGES.find((x) => x.id === page) || EXTRA[page];
-  document.title = (p ? p.title + ' · ' : '') + 'Edge AI evidence';
+  document.title = (p && page !== 'home' ? p.title + ' · ' : '') + 'Edge AI evidence';
 }
 
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', gif: 'image/gif', json: 'application/json', pdf: 'application/pdf' };
@@ -127,9 +151,11 @@ async function asset(path) {
   return url;
 }
 
-async function route() {
+async function route(opts) {
   if (document.body.classList.contains('locked')) return;
-  const { page, params, query } = parseHash();
+  const keepScroll = !!(opts && opts.keepScroll);
+  const y = window.scrollY;
+  const { page, params, sub, query } = parseHash();
   const token = ++current.token;
   // tear down the previous page
   if (typeof current.cleanup === 'function') { try { current.cleanup(); } catch (e) { console.error(e); } }
@@ -154,13 +180,12 @@ async function route() {
     ]);
     if (token !== current.token) return; // user navigated away meanwhile
     root.innerHTML = html;
-    if (ASOF[page]) root.prepend(h('p.asof-note', null, ASOF[page] + ' ', h('a', { href: '#/journey', text: 'Journey' }), ' and ', h('a', { href: '#/today', text: 'Today' }), ' cover what came after.'));
     if (css) root.prepend(h('style', { text: css }));
     app.replaceChildren(root);
     window.scrollTo(0, 0);
     const cleanups = [];
     const ctx = {
-      root, page, params, query, data, charts, ui, h, deck, glossary,
+      root, page, params, sub, query, data, charts, ui, h, deck, glossary,
       asset, nav: (hash) => { location.hash = hash; },
       onCleanup: (fn) => cleanups.push(fn),
     };
@@ -176,6 +201,7 @@ async function route() {
       } finally { URL.revokeObjectURL(url); }
     }
     current.cleanup = () => cleanups.forEach((f) => f());
+    if (keepScroll) requestAnimationFrame(() => window.scrollTo(0, y));
     ui.enhanceTerms(root);
     // move focus to the page for keyboard and screen-reader users (not on first load)
     const focusTarget = root.querySelector('h1, .statement, .anchor') || root;
@@ -189,7 +215,7 @@ async function route() {
     app.replaceChildren(root);
   }
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => route());
 
 // ---------------------------------------------------------------- boot
 (async function boot() {
