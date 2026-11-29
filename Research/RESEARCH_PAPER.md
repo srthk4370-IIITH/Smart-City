@@ -159,3 +159,18 @@ Each case records:
 - **Scoping line, to sit next to the trigger results (not only in Limitations):** every accuracy number is conditional on injected faults being representative. The disagreement and uncertainty triggers may behave differently on messy real faults.
 - **Owner (2026-11-20):** the cheap path at every N is **domain agents plus the template report** (`isolatedReport`, no reasoner). Escalation means adding the reasoner. Mode 2-fair stays a separate host-only arm (Set E).
 - **Board time:** about 3–4 board days. Day 1 is the 30-case discordance pilot plus the freeze; the final n is set from the pilot before the full runs.
+
+## 12. Results update (2026-11-29 / 2026-11-30, corrected framing)
+
+Sources: `proofs/2026-11-29_rerun/RESULTS.md`, `proofs/2026-11-30_next/RESULTS.md` (+ `results.json`). Items marked POST-HOC were designed after seeing results. Narrative in `Research/summary.md`.
+
+1. **Framing:** the deployed app always escalates; RQ3 asks whether it should. Prescriptive, not descriptive.
+2. **Current accuracy, Set B 153 (today's guards):** cheap both 25.5 / label 27.5 / severity 83.0, missed critical 3/88; full 79.1 / 81.0 / 97.4, 0/88; Mode 2-fair 86.3 / 88.2 / 96.7, 0/88. All 211: cheap 28.9, full 69.7 (severity 93.4, missed 7/116 vs cheap 14/116), Mode 2-fair 73.9. Full vs cheap McNemar b = 86, c = 4 (153), p < 0.001. Missed-critical counts only; no paired criticals test.
+3. **Cheap label (POST-HOC causal rule):** B 211 label 30.3 (cheap), 32.7 (causeToLabel fix), 55.9 (causal, post-hoc), 72.0 (full). Honest gap ~56 vs 72.
+4. **Agents:** full vs Mode 2-fair is a tie on both-correct (p = 0.11 on 153, 0.32 on 211). Agents help on sensor_fault (5+ new: 100 % vs 9 %) and false alarms (Set D 16/50 vs 24/50), not on labelling.
+5. **Triggers (Go inputs, B + D n = 276):** `domains >= 2` escalates 90.9 % (65.9 % both) and saves nothing; collinear with flagged-domains and site-tree links. Best real trigger is the all-normal skip: 84.1 % escalation, 69.6 % both (cluster CI 62.8-74.6), false alarm 8 % vs 36 % for always (64.5 %). Oracle 73.6 % at 35.5 %. The old 70.2 % at 74 % used approximated inputs: historical.
+6. **False alarms:** the real cost of escalating (Set D full 16/50). Skip rule live: D normal alarm 36 -> 8 %; hides injected critical F-024 (1/30 F-injected).
+7. **Rules baseline F1 1.000 is circular** (gold built from the same rules).
+8. **Clustered CIs** by source window replace case CIs (21 clusters on B 211).
+9. **Building split:** KN+VN n = 12 (10 in B), every building seen in training: not a hold-out, no claim.
+10. **SDH (Kaggle smart-building):** 200 windows, 48 rooms, routing only, unscored; no accuracy claim.

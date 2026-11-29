@@ -1,0 +1,72 @@
+package main
+
+// zz_paper_rules_test.go (proofs/2026-11-30_next, temporary: copied into backend by run_all.sh step 2, deleted after).
+// Reads PAPER_RULES_IN (jsonl: {id, sensors:[{ref,role,metric,node,xs,end}]}) and writes PAPER_RULES_OUT (jsonl, one row
+// per sensor) with the deployed Go rules: RuleFinding (rules.go, effectiveMetric cards), normSeverity, informative.
+// hvac sensors are skipped (Go hvac rules need HVACCtx from the engine; the Python port stays for them).
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+type zzSensor struct {
+	Ref    string    `json:"ref"`
+	Role   string    `json:"role"`
+	Metric string    `json:"metric"`
+	Node   string    `json:"node"`
+	Xs     []float64 `json:"xs"`
+	End    int64     `json:"end"`
+}
+
+type zzCase struct {
+	ID      string     `json:"id"`
+	Sensors []zzSensor `json:"sensors"`
+}
+
+func TestZZPaperRules(t *testing.T) {
+	in, out := os.Getenv("PAPER_RULES_IN"), os.Getenv("PAPER_RULES_OUT")
+	if in == "" || out == "" {
+		t.Skip("PAPER_RULES_IN / PAPER_RULES_OUT not set")
+	}
+	f, err := os.Open(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	w, err := os.Create(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	enc := json.NewEncoder(w)
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	n := 0
+	for sc.Scan() {
+		var c zzCase
+		if err := json.Unmarshal(sc.Bytes(), &c); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range c.Sensors {
+			row := map[string]any{"id": c.ID, "ref": s.Ref, "role": s.Role, "metric": s.Metric}
+			if s.Role == "hvac" {
+				row["skipped"] = "hvac"
+			} else {
+				fd := RuleFinding(s.Role, s.Metric, s.Node, s.Xs, s.End)
+				row["pattern"], row["status"], row["likely_cause"] = fd.Pattern, fd.Status, fd.LikelyCause
+				row["norm"], row["informative"] = normSeverity(fd.Status), informative(fd)
+				row["confidence"] = fd.Confidence
+			}
+			if err := enc.Encode(row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		n++
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("zz paper rules: %d cases", n)
+}

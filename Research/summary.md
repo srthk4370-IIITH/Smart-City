@@ -1,101 +1,80 @@
-# Research summary: when should an edge city-monitoring system escalate to a reasoner?
+# Research summary: should an edge city-monitoring system escalate to a reasoner?
 
-Status 2026-11-26: every planned experiment for this round has been run, except the ceiling model (see `CEILING_AND_API.md`). The fixes found by the study are deployed on the QIDK board.
+**Updated 2026-11-30.** Corrected framing (from `summary-corrected.md`), refreshed with the 2026-11-29 rerun (today's guards) and the 2026-11-30 next-steps run. Sources: `proofs/2026-11-29_rerun/RESULTS.md`, `current_numbers.json`, `proofs/2026-11-30_next/RESULTS.md`, `results.json`. Items marked POST-HOC were designed after seeing results.
 
-## The system
+## The system, and what is deployed
 
-- **Cheap path:** one fine-tuned domain agent per flagged sensor (agt3_s0450, Q4_0, on the Snapdragon NPU). A deterministic template turns the agent findings into a report.
-- **Full path (escalation):** the same agents, plus a cross-domain reasoner (rsn_v3_4b_v5, Qwen3.5-4B fine-tune, Q4_0, swapped onto the NPU) that writes the report: root cause, label, severity and causal chain.
-- **Research questions:** RQ1, what escalation costs; RQ2, what it buys at 2–5+ domains; RQ3, which trigger should decide.
+- **Cheap path:** one fine-tuned domain agent per flagged sensor (`agt3_s0450`, Q4_0, NPU) plus a deterministic Go template. It is not "no LLM".
+- **Full path:** same agents plus the cross-domain reasoner (`rsn_v3_4b_v5`, Qwen3.5-4B, Q4_0, swapped in ~3 s).
+- **The board always escalates** (`reason.go:1004`, owner decision 2026-10-27). So the question is prescriptive: **it always escalates; should it?** Only the all-normal skip (below) is a deployed exception.
 
 ## Data
 
-| Set | Size | What |
-|---|---|---|
-| A | 200 | Real campus windows after the training cutoff, unscored (routing behaviour) |
-| B | 153 | Injected multi-domain events in real held-out windows (N = 2, 3–4, 5+) |
-| C | 50 + 1 | N = 1/2/4/8/12 flagged sensors × 10 windows, measured on the board, plus 1 overflow probe |
-| D | 65 | 50 real normal windows + 15 real sensor faults (negative controls) |
-| F | 50 | Single-domain cases (30 injected with gold) |
+Set A 200 real windows (unscored). Set B 153 injected + 58 new 5+ cases = 211 (N = 2, 3-4, 5+). Set C 50 + 1 board runs. Set D 65 (50 normal + 15 real sensor faults). Set F 50 single-domain (30 injected). Leakage: 0 overlaps (`findings/LEAKAGE.md`). Accuracy is scored on injected cases only.
 
-Leakage check: 0 case or prompt overlaps with training, and all windows are after the cutoff (`findings/LEAKAGE.md`).
+## RQ2: what escalation buys (today's guards, 2026-11-29)
 
-## Main results
-
-**RQ2: escalation clearly pays (Set B).**
-
-| Path | Both label and severity correct | Severity correct | Missed critical |
+| Set B | cheap | full | Mode 2-fair (no agents) |
 |---|---|---|---|
-| Cheap (agents + template) | 25.5 % | 82.4 % | 4/88 |
-| Full (agents + reasoner) | **75.2 %** | **92.8 %** | 6/88 |
-| Reasoner without agents (Mode 2-fair) | 71.2 % | 79.7 % | 22/88 |
+| 153: both / label / severity | 25.5 / 27.5 / 83.0 | **79.1 / 81.0 / 97.4** | 86.3 / 88.2 / 96.7 |
+| 153: missed critical | 3/88 | **0/88** | 0/88 |
+| 211: both / label / severity | 28.9 / 30.3 / 81.5 | 69.7 / 72.0 / 93.4 | 73.9 / 76.3 / 88.6 |
+| 211: missed critical | 14/116 | 7/116 | 6/116 |
 
-- The gain holds at every N: 2 domains 42.9 → 79.4 %, 3–4 domains 10.0 → 70.0 %, 5+ domains 20.0 → 76.7 % (p < 0.001).
-- Agents matter for safety: without them the reasoner misses 22 of 88 criticals.
+- Paired both-correct, full vs cheap: 153: b = 86, c = 4; 211: b = 93, c = 7; p < 0.001.
+- **Missed critical (#3):** with today's guards the full path misses 0/88 (153) and 7/116 (211), against cheap 3/88 and 14/116. The earlier "4/88 to 6/88, no safety gain" came from raw scoring before the guards (raw full still 5/88). Counts are small and no separate paired test was run on criticals, so state counts, not significance. The 5+ new families carry most misses (7/28 full).
+- **Cheap label (#1) honest gap:** the cheap template maps only the lead sensor cause. On Set B 211, label accuracy: cheap 30.3, multi-domain `causeToLabel` fix 32.7, driver-first causal rule **55.9 (POST-HOC, built after the first fix underperformed)**, full 72.0. The fair gap is about **56 vs 72**, not 30 vs 72. Both-correct full vs causal: b = 58, c = 21, p < 0.001 (`GO_CHEAP_LABEL.md`: diff proposed, not applied). On Set D the causal cheap arm beats full (75.4 vs 47.7 both).
+- Escalation matters most at 2 and 3-4 domains (both 82.5 and 78.3 vs cheap 42.9 and 10.0). At 5+ it is weaker: full 54.5; the 58 new 5+ cases score 44.8.
 
-**RQ3: "two or more domains" is a good trigger.**
+## Value of the agents (#4)
 
-- It reaches 70.2 % both-correct at 74 % escalation. That matches always escalating (69.8 %) at about 12 % less cost, with 92 % recall of the cases that escalation fixes.
-- A perfect (oracle) trigger would reach 81.5 %, so smarter routing could gain about 11 points.
+Full vs Mode 2-fair: both-correct is a **tie** (153: b = 14, c = 25, p = 0.11; 211: p = 0.32). Mode 2-fair has the higher label point estimate (88.2 vs 81.0 on 153), also not significant. What the agents do give: no sensor_fault label collapse (5+ new: Mode 2 9 % vs full 100 %) and fewer false alarms on normal windows (Set D: 16/50 vs 24/50). The old "Mode 2 misses 22/88 criticals" was a raw-scoring artefact: with today's guards it misses 0/88. Claim only: agents help on sensor faults and false alarms, not on root-cause labelling. Label-bias prompt: 69.7 = 69.7 %, no gain (p = 1.0), not adopted.
 
-**RQ1: cost.**
+## RQ3: triggers (#2, #6) with Go-derived inputs
 
-- Host: the full path is 1.6–3.7× the cheap path.
-- Board, live: escalation costs 5–6× (18–37 s per incident).
-- Board, Set C: agents grow about 10 s per flagged sensor (10 s at N = 1, 123 s at N = 12). The reasoner grows only from 30 to 53 s. Swap-in is about 3 s.
-- Prompts over 8192 tokens end with an empty report and the template fallback; nothing crashes.
+Inputs now come from the deployed Go rules (1311 sensors; 0 status or pattern changes vs the old Python rule). Universe B + D, n = 276; not-escalated cases use the cheap arm.
 
-**Board = host.**
+| policy | escalation % | both % (cluster CI) | D false alarm % |
+|---|---|---|---|
+| never (cheap) | 0 | 38.0 [33.5, 42.7] | 8 |
+| domains >= 2 (app, Go) | 90.9 | 65.9 [59.1, 71.4] | 28 |
+| any critical (Go) | 50.0 | 56.5 [49.2, 62.0] | 8 |
+| rules-vs-agent disagree (Go) | 48.2 | 55.4 [49.1, 59.9] | 8 |
+| **not all-normal (deployed skip)** | **84.1** | **69.6 [62.8, 74.6]** | **8** |
+| always (full) | 100 | 64.5 [56.3, 70.7] | 36 |
+| oracle | 35.5 | 73.6 [66.8, 78.5] | 6 |
 
-- Sets B and D run on the board give Set B both-correct 73.9 % against 75.2 % on the host (McNemar p = 0.88). The host-run paper numbers therefore carry to the device.
-- Individual answers differ in 41 % of cases (NPU vs GPU arithmetic), but the number of errors does not.
+- **`domains >= 2` no longer saves anything** (90.9 % escalation, up from 73.8 % with the approximated inputs). It is collinear with flagged-domains >= 2 (phi 0.83), and flagged-domains is identical to the site-tree trigger (phi 1.0). They are one trigger.
+- **Recommended trigger: the all-normal skip.** Highest both-correct of the real policies, false alarms 8 % vs 36 %; its gain over `always` sits inside overlapping CIs.
+- Cheaper triggers (any critical, disagree) escalate about half the cases and lose 9-10 points; the oracle is about 4 points above the skip at 35.5 % escalation. No trigger beats always-escalating on accuracy beyond noise.
 
-## Problems found and fixed (deployed 2026-11-26)
+## False alarms are the real cost (#7)
 
-1. **Forced-schema decoding looped on the board.** 30 of 50 Set C reports were invalid, 29 of them because a sentence repeated until the token limit. Adaptive thinking (`reasoner_think=adaptive`) gave 48 of 50 valid at about the same time. Deployed.
-2. **False alarms on normal windows (42 %).** In 15 of the 21 false alarms every agent and rule said normal, and the reasoner raised the severity anyway. Fix: skip the reasoner when every flagged agent and rule says normal. False alarms fall to 12 % on the host (10 % on the board), Set B is unchanged, and one injected event (F-024) that both the rule and the agent missed would be hidden. Deployed in `reason.go`.
-3. **Small JSON slips** (a trailing comma) made 1 of 50 adaptive reports invalid. Fix: a lenient repair before the parse fails. Deployed in `reasoner_v3.go`.
+Set D, 50 normal windows: false alarm cheap 3/50, **full 16/50 (32 %)**, Mode 2-fair 24/50. **Skip rule, Go-faithful (live rule `allNormal`):** D normal alarm 36 -> 8 %, both-correct 50 -> 92 %, 12.5 s reasoner time saved per case; Set B unchanged (0 % skipped). **Price:** it hides injected critical **F-024** (1 of 30 F-injected cases: 100 -> 96.7 % both), which both the rule and the agent called normal. This is a real safety trade, not a free win.
 
-Deploy check on the board:
-- A hidden system check on normal data now ends in 2.7 s with "every agent and rule normal" (16.2 s with a reasoner call before).
-- A chat answer uses the reasoner normally.
-- Go tests pass.
-- The previous APK and profile are kept for rollback.
+## Cost (RQ1)
 
-## Early AI before the gate (2026-11-27)
+Host: full path 1.6-3.7x cheap. Board live: 5-6x (18-37 s). Set C: agents grow ~10 s per flagged sensor (10.2 s at N = 1, 123.1 s at N = 12); reasoner only 30.1 to 52.8 s; swap ~3 s. Agents run in both arms, so incident width, not escalation, drives cost. Board = host: Set B 73.9 vs 75.2 % (p = 0.88, 2026-11-26 logic).
 
-- **Question:** can the reasoner run after k < 8 readings on strong warnings, to cut the 40–55 min gate wait?
-- **Answer: no.** 440 event groups, 1,102 AI runs with the board models: no shape clears at any k = 3–7. Verdicts flip vs
-  the full-gate verdict 22–76 % of the time (limit 15 %); flatline, noisy and fault lose 23–33 pp severity accuracy.
-- Early AI stays off on the board. Details: `findings/EARLY_AI.md`, figure `figures/fig_early_ai_flip.png`.
+## Other results
 
-## What did not help
+- **Early AI before the gate: no.** 440 groups, 1,102 runs; flips 22-76 % vs 15 % limit.
+- **Retrieval: no gain** (75.2 to 74.5 %, p = 1.0, 2026-11-26).
+- **Forced-schema loops on the board** fixed by adaptive thinking (48/50 valid vs 20/50). Deployed.
+- **Text:** v5 best (BLEU 43.1, ROUGE-L 52.1, chrF 52.9, BERTScore F1 92.3); secondary, partly self-distilled. The local 4B judge is invalid.
 
-- **Retrieval:** a populated past-incident store reached 152 of 153 prompts, but both-correct went 75.2 → 74.5 % (p = 1.0) and the reasoner never called the incident tools.
-- **Tools, context agents, guards:** none changed both-correct beyond noise (±9–15 pp CIs), but dropping context agents cut severity accuracy 90 → 80 %, so all sensors are still sent.
+## Baselines
 
-## Text quality
+**The rules baseline is circular (#10):** Mode 1 scores F1 1.000 on detection because the injected gold labels were generated from the same rule logic. It is an upper bound by construction, not evidence that rules beat the LLM. On labelling Mode 1 reached 17.0 % against 78.4 % full (2026-11-26 run). Isolation Forest (F1 0.903) and STL (0.882) detect events but cannot separate sensor faults and false-alarm on 36-44 % of normal windows.
 
-- **v5 (deployed) is the best reasoner on every text metric.** BLEU 43.1, ROUGE-L 52.1, chrF 52.9 (p2: 33.2 / 42.2 / 45.0). BERTScore F1 92.3 (rescaled 54.5) on reports and 94.3 on chat.
-- **These metrics are secondary:** part of the gold text is self-distilled.
-- **The local 4B text judge is not valid:** a wrong-case decoy scored almost as high as real reports. Root-cause quality needs human or stronger judging.
+## Limits and validity
 
-## Limitations
-
-- **Injected gold:** events are injected into real windows, and the gold follows one story per family. About 20 days of post-cutoff real data limit the number of independent baselines.
-- **Test conditions on the board:** every case started cold (≤ 55 °C) and heated to 79–85 °C, so these timings are upper bounds.
-- **Sensor faults are still hard:** 40 % caught on the host, 27 % on the board.
-- **No ceiling model:** see `CEILING_AND_API.md`.
+- **Clustered CIs (#9):** CIs are now bootstrapped by source window (21 clusters on Set B) and widen: full both 69.7 [62.0, 74.9] (case CI 63.5-75.8); causal cheap 52.1 [31.2, 66.8] (case CI 45.0-58.3). Earlier case-level CIs overstate precision.
+- **Building split (Step 0):** the held-out KN+VN subset is n = 12 (10 in Set B): too small to conclude, and every building was seen in training (a time split). It is a breakdown, not a hold-out; no generalisation claim.
+- **SDH dataset:** 200 windows, 48 rooms, **routing only, unscored, no accuracy claim.** `domains >= 2` would escalate 46.0 %, the all-normal skip 70.0 %.
+- Injected gold; trigger inputs Go-derived except hvac sensors (Python port); board timings are upper bounds (cold start); sensor faults are hard (40 % host, 27 % board); no ceiling model (`CEILING_AND_API.md`).
+- A trigger change is not shipped; the app still always escalates except for the all-normal skip.
 
 ## Files
 
-- `RESEARCH_PAPER.md`: the plan.
-- `findings/RESULTS.md`: every table.
-- `findings/BOARD_RQ1.md`: board cost and Set C.
-- `findings/METRICS_MODELS.md`: BLEU / ROUGE / chrF / BERTScore per model.
-- `findings/EARLY_AI.md`: early AI before the gate (no shape clears).
-- `findings/LEAKAGE.md`, `findings/PILOT.md`, `findings/extra34.md`: leakage, pilot, ablations.
-- `results/`: aggregate JSON per analysis.
-- `figures/`: RQ1–RQ3 plots.
-- `code/`: every script used (frozen sets, runs, scoring, board harness).
-- Raw prompts, sensor windows and board logs stay on the laptop (`proofs/2026-11-26_paper/sets`, `runs`, `results/setc_board_raw`, `results/board_drive`). They contain real per-sample campus readings, which are not pushed.
+`RESEARCH_PAPER.md` (plan plus section 12 update), `summary-corrected.md` (co-author draft), `findings/`, `results/`, `figures/`, `code/`, `proofs/2026-11-29_rerun/`, `proofs/2026-11-30_next/`. Raw prompts and sensor windows stay on the laptop.

@@ -42,6 +42,8 @@ RERUN = ROOT / "proofs" / "2026-11-29_rerun"
 RR_MD = "proofs/2026-11-29_rerun/RESULTS.md"
 RR_CN = "proofs/2026-11-29_rerun/current_numbers.json"
 RR_RJ = "proofs/2026-11-29_rerun/results.json"
+NX_MD = "proofs/2026-11-30_next/RESULTS.md"
+NX_RJ = "proofs/2026-11-30_next/results.json"
 GUARDS = "proofs/2026-11-29_guards"
 NOWTAG = "v5 + agt3_s0450, app logic 2026-11-29"
 
@@ -183,7 +185,7 @@ def paper():
              precision=rq3[k]["precision"]) for k in keep if k in rq3]
     b_rq3 = chart("research_paper_rq3", "RQ3: escalation triggers, cost vs accuracy (all scored sets)", "fraction",
                   [ser("trigger", p3, "ours")], [RES / "results.json", RESULTS_MD],
-                  "Historical (2026-11-26 logic): 'two or more domains' reaches 70.2 % at 74 % escalation (always: 69.8 %); oracle 81.5 %",
+                  "Historical (2026-11-26, approximated inputs): 'two or more domains' 70.2 % at 74 % escalation (always 69.8 %). Superseded by the 2026-11-30 Go-input table below: 'domains >= 2' now escalates 90.9 %, and the skip-all-normal rule is the better trigger",
                   "scatter", x="esc_rate", y="both-correct")
     rq1 = r["rq1"]
     p1c = [pt(k.split(" ")[0], v["cheap"], n=v["n"]) for k, v in rq1.items()]
@@ -204,15 +206,39 @@ def paper():
     rqs = [it("RQ1 cost", "5-6x on board", "Board live: escalation costs 18-37 s per incident; host 1.6-3.7x", SUMMARY),
            it("RQ2 benefit", f"{pc(fo['both'])} vs {pc(co['both'])}",
               f"Full vs cheap both-correct on Set B (153, today's logic); severity {pc(fo['severity'])}, missed criticals {mc(fo['missed_critical'])}", RR_MD),
-           it("RQ3 trigger", ">= 2 domains", "70.2 % at 74 % escalation, recall 0.92 (2026-11-26 run, historical measure)", SUMMARY),
+           it("RQ3 trigger", "skip all-normal", "Deployed app always escalates; with Go-derived inputs the all-normal skip gives 69.6 % vs always 64.5 % both-correct (B + D, n = 276), false alarms 8 % vs 36 %; domains >= 2 escalates 90.9 % and saves nothing. No accuracy gain beyond overlapping CIs", NX_MD),
            it("Agents matter", f"{pl['full']:.0f} % vs {pl['m2']:.0f} %",
               f"Sensor-fault label with vs without agents; false alarms {mc(D['full']['false_alarm'])} vs {mc(D['m2']['false_alarm'])}; both-correct gap not significant ({pc(m2a['both'])} vs {pc(fa['both'])}, p = 0.32)", RR_MD),
            it("Board = host", "73.9 % vs 75.2 %", "Set B both-correct on the board vs host under 2026-11-26 logic (historical), McNemar p = 0.88", BOARD_MD)]
+
+    N = rj(ROOT / NX_RJ)
+    s1, s2n, s3, s5, s6 = N["step1"], N["step2"], N["step3"], N["step5"]["groups"], N["step6_sdh"]
+    ba = s1["B all"]
+    tb = s2n["tables"]["cheap"]
+    def tr(k):
+        v = tb[k]
+        return f"escalate {v['esc_rate']:.1f} %, both {v['both'][0]:.1f} % [{v['both_cl'][1]:.1f}, {v['both_cl'][2]:.1f}] (cluster CI), D false alarm {v['false_alarm_D']:.1f} %"
+    nx = [
+        it("Cheap label: honest gap", f"{ba['cheap_label'][0]:.1f} -> {ba['cheap_causal_label'][0]:.1f} vs full {ba['full_label'][0]:.1f} %",
+           f"Set B 211 label accuracy. Cheap template {ba['cheap_label'][0]:.1f}; multi-domain causeToLabel fix {ba['cheap_fix_label'][0]:.1f}; driver-first causal rule {ba['cheap_causal_label'][0]:.1f} (POST-HOC, designed after the first fix underperformed); full {ba['full_label'][0]:.1f}. Gap ~56 vs 72 remains, McNemar full vs causal b={ba['mcnemar_full_vs_cheapcausal_both']['b']} c={ba['mcnemar_full_vs_cheapcausal_both']['c']} (both). Upper bound with any flagged sensor's cause {ba['any_label_upper_bound'][0]:.1f}. Go diff proposed, not applied", NX_MD),
+        it("Set D: causal cheap beats full", f"{s1['D']['cheap_causal_both'][0]:.1f} vs {s1['D']['full_both'][0]:.1f} %", "Both-correct on 65 negative controls", NX_MD),
+        it("Trigger: domains >= 2 (Go inputs)", f"{tb['domains>=2 (app, Go)']['esc_rate']:.1f} % escalation", tr("domains>=2 (app, Go)") + "; collinear with flagged domains >= 2 (phi 0.83) and identical to site-tree links with flagged domains", NX_MD),
+        it("Trigger: all-normal skip (deployed)", f"{tb['deployed: not all-normal (Go skip)']['both'][0]:.1f} %", tr("deployed: not all-normal (Go skip)") + f"; always-full {tb['always (full)']['both'][0]:.1f} %, false alarm {tb['always (full)']['false_alarm_D']:.1f} %; recommended trigger, accuracy gain within overlapping CIs", NX_MD),
+        it("Trigger: any critical / disagree", f"{tb['any critical (Go)']['esc_rate']:.1f} % / {tb['rules-vs-agent disagree (Go)']['esc_rate']:.1f} %", f"both {tb['any critical (Go)']['both'][0]:.1f} % / {tb['rules-vs-agent disagree (Go)']['both'][0]:.1f} %, recall {tb['any critical (Go)']['recall']} / {tb['rules-vs-agent disagree (Go)']['recall']}: cheaper but lose accuracy; oracle {tb['oracle']['both'][0]:.1f} % at {tb['oracle']['esc_rate']:.1f} % escalation", NX_MD),
+        it("Skip rule on normal windows (live Go rule)", f"alarm {s3['D normal']['full_alarm'][0]:.0f} -> {s3['D normal']['live_alarm'][0]:.0f} %",
+           f"Set D normal, n 50: both-correct {s3['D normal']['full_both'][0]:.0f} -> {s3['D normal']['live_both'][0]:.0f} %, {s3['D normal']['reasoner_s_saved_per_case']} s reasoner saved per case; Set B unchanged", NX_MD),
+        it("Skip rule hidden critical", ", ".join(s3["F-injected"]["hidden_criticals"]), "F-024 (injected single-domain critical) is hidden by the skip: a real safety trade; 1 of 30 F-injected cases", NX_MD),
+        it("Cluster-bootstrap CIs", f"{ba['full_both_cl'][1]:.1f}-{ba['full_both_cl'][2]:.1f} % full both", f"By source window, {ba['full_both_cl'][3]} clusters, Set B 211; wider than case CIs for cheap causal ({ba['cheap_causal_both_cl'][1]:.1f}-{ba['cheap_causal_both_cl'][2]:.1f} %)", NX_MD),
+        it("Building split (not a true hold-out)", f"n = {s5['B | holdout KN+VN']['n']} (B)", "KN+VN subset is 10 cases (12 with Set D): too small to conclude; every building was seen in training (time split). No generalisation claim", NX_MD),
+        it("SDH dataset: routing only", f"{s6['n']} windows, {s6['rooms']} rooms", f"Unscored: no labels, no accuracy claim. domains >= 2 would escalate {s6['escalation_rate_domains2_pct']} %, all-normal skip {s6['trigger_rate_pct']['Go all-normal skip']} %", NX_MD),
+    ]
+    b_next = cards("research_paper_next_1130", "Next-steps results (2026-11-30): cheap label, triggers, skip rule, building split, SDH", nx, kind="table", sources=[NX_MD, NX_RJ],
+                   claim="Cheap label gap ~56 vs 72 %; the all-normal skip is the best trigger; the skip hides F-024; SDH is routing-only")
     put("paper", "Paper: when should an edge system escalate to a reasoner?",
         f"Escalation raises both-correct from {pc(co['both'])} to {pc(fo['both'])} (today's app logic); '>= 2 domains' is a good trigger",
         [cards("research_paper_rqs", "Research questions and answers", rqs),
          cards("research_paper_sets", "Frozen test sets", sets, kind="table"),
-         b_rq2, b_rq3, b_rq1],
+         b_next, b_rq2, b_rq3, b_rq1],
         [fig("fig_rq3_cost_accuracy.png", "RQ3: triggers on the cost-accuracy plane, oracle as frontier (2026-11-26 run)"),
          fig("fig_rq1_cost.png", "RQ1: cost of escalation")])
 
