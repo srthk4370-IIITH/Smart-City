@@ -44,6 +44,9 @@ RR_CN = "proofs/2026-11-29_rerun/current_numbers.json"
 RR_RJ = "proofs/2026-11-29_rerun/results.json"
 NX_MD = "proofs/2026-11-30_next/RESULTS.md"
 NX_RJ = "proofs/2026-11-30_next/results.json"
+LB_MD = "proofs/2026-11-30_lbnl/RESULTS.md"
+LB_RJ = "proofs/2026-11-30_lbnl/results.json"
+SK_RJ = "proofs/2026-11-30_skiplive/results.json"
 GUARDS = "proofs/2026-11-29_guards"
 NOWTAG = "v5 + agt3_s0450, app logic 2026-11-29"
 
@@ -142,7 +145,7 @@ def journey():
         ("2026-11-25", "Paper sets A-F frozen; leakage check passes (0 case/prompt overlaps)", LEAK_MD),
         ("2026-11-26", "Escalation study (historical numbers, superseded 29 Nov): full path 75.2 % vs cheap 25.5 % both-correct; skip rule + JSON repair deployed", SUMMARY),
         ("2026-11-27", "Early AI before the gate: no shape clears (flips 22-76 % vs 15 % limit); report repairs + AGREE line", EARLY_MD),
-        ("2026-11-29", "Escalation rerun with today's app guards: full path 79.1 % vs cheap 25.5 % both-correct, severity 97.4 %, 0/88 missed criticals; 58 new 5+ cases added (44.8 %)", RR_MD),
+        ("2026-11-29", "Escalation rerun with today's app guards: full path 79.1 % vs causal cheap 58.2 % (post-hoc label rule) both-correct on 153; strict cheap template 25.5 %, label limited; severity 97.4 %, 0/88 missed criticals; 58 new 5+ cases added (44.8 %)", RR_MD),
     ]
     for d, w, s in later:
         if d + w not in seen:
@@ -234,11 +237,24 @@ def paper():
     ]
     b_next = cards("research_paper_next_1130", "Next-steps results (2026-11-30): cheap label, triggers, skip rule, building split, SDH", nx, kind="table", sources=[NX_MD, NX_RJ],
                    claim="Cheap label gap ~56 vs 72 %; the all-normal skip is the best trigger; the skip hides F-024; SDH is routing-only")
+    lb = rj(ROOT / LB_RJ)
+    sk = rj(ROOT / SK_RJ)["summary"]
+    lbt = {r["metric"]: r for r in lb["table"]}
+    lbn = [it(m, f"IIIT-H {r['IIIT-H']} | LBNL {r['LBNL']} | SDH {r['SDH']}", "Step 5 three-column table; LBNL zero-shot, forced flags, role forcing, threshold confound, single-fault sim/lab", LB_MD)
+           for m, r in lbt.items()]
+    lbn.append(it("Boundary", "escalation pays on the campus it was tuned for; no zero-shot transfer", "Next experiment: small fine-tune on external data", LB_MD))
+    lbn += [
+        it("Skip live: normal stories", f"{sk['normal_stories'] - sk['normal_with_incident']}/{sk['normal_stories']} opened no incident", f"Measures 'live incidents only start from a rule flag'; {sk['normal_with_incident']} normal story opened a sensor_fault incident, not skipped", SK_RJ),
+        it("Skip live: skip rule fired", f"{sk['normal_skipped']} times", f"Live saving not shown ({sk['reasoner_s_saved_total_est']} s); {sk['abnormal_skipped_WRONG']} abnormal wrongly skipped; F-024-like story opened a {sk['f024_severity'][0]} incident, not hidden", SK_RJ),
+        it("Skip live: test limitation", f"{sk['abnormal_stories'] - sk['abnormal_with_incident']}/{sk['abnormal_stories']} abnormal stories opened no incident", f"{sk['stories']} stories, {sk['incidents']} incidents; 118-min feed with 4-of-8 gate: inconclusive on the skip", SK_RJ),
+    ]
+    b_lbnl = cards("research_paper_lbnl_skiplive", "External validation (LBNL zero-shot) and live skip test (2026-11-30)", lbn, kind="table", sources=[LB_MD, LB_RJ, SK_RJ],
+                   claim="No zero-shot transfer to LBNL; live skip test inconclusive")
     put("paper", "Paper: when should an edge system escalate to a reasoner?",
         f"Escalation raises both-correct from {pc(co['both'])} to {pc(fo['both'])} (today's app logic); '>= 2 domains' is a good trigger",
         [cards("research_paper_rqs", "Research questions and answers", rqs),
          cards("research_paper_sets", "Frozen test sets", sets, kind="table"),
-         b_next, b_rq2, b_rq3, b_rq1],
+         b_next, b_lbnl, b_rq2, b_rq3, b_rq1],
         [fig("fig_rq3_cost_accuracy.png", "RQ3: triggers on the cost-accuracy plane, oracle as frontier (2026-11-26 run)"),
          fig("fig_rq1_cost.png", "RQ1: cost of escalation")])
 

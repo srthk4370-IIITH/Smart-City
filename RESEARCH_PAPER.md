@@ -174,3 +174,26 @@ Sources: `proofs/2026-11-29_rerun/RESULTS.md`, `proofs/2026-11-30_next/RESULTS.m
 8. **Clustered CIs** by source window replace case CIs (21 clusters on B 211).
 9. **Building split:** KN+VN n = 12 (10 in B), every building seen in training: not a hold-out, no claim.
 10. **SDH (Kaggle smart-building):** 200 windows, 48 rooms, routing only, unscored; no accuracy claim.
+
+11. **Honest caveats (external validation, addendum):**
+    - **Zero-shot and out-of-schema.** The models are fine-tuned on this campus's label set, evidence-id format and site vocabulary; external scores are a floor, not a fair measure of reasoning. Report format-validity separately.
+    - **LBNL is largely simulated and single-fault**, so it tests fault diagnosis, not genuine cross-domain co-occurrence; it cannot validate the multi-domain claim, only escalation-helps-on-faults. LBNL results are below (zero-shot, no transfer).
+    - **SDH has no labels and one week of 2013 data**; its PIR is an occupancy proxy, not a ledger.
+    - **The label map is a judgement call.** Publish it with its hash and commit timestamp.
+    - **Threshold transfer is a confound.** Rules fitted per dataset are not the deployed `rules.go`, so a gap may reflect thresholds rather than models; state which.
+
+**External validation (LBNL RTU, zero-shot, 144 fault windows from 72 scenarios + 38 fault-free).** The models do not transfer zero-shot. Label+severity: full 1.4 % [0.0, 3.5], cheap 0.0 %; label accuracy about 3 % (cheap 3.5, full 2.8, m2 6.2). Missed critical: full 19/20, cheap 20/20. False alarm on fault-free: 34.2 % [21.1, 50.0] (full). Escalation still raises severity accuracy (cheap 0.7 to full 24.3 %, McNemar p < 0.001) but not diagnosis (both-correct delta 1.4 pp, p = 0.5). Valid report 99.5 % (full) / 98.9 % (m2): the output format transfers. Step 5 table (three columns):
+
+| metric | IIIT-H | LBNL | SDH |
+|---|---|---|---|
+| severity acc, cheap / full | 81.5 / 93.4 | 0.7 / 24.3 | unscored |
+| label acc, cheap / full | 30.3 / 72.0 | 3.5 / 2.8 | unscored |
+| label+severity, cheap / full | 28.9 / 69.7 | 0.0 / 1.4 | unscored |
+| missed critical, cheap / full | 14/116 / 7/116 | 20/20 / 19/20 | unscored |
+| false alarm on fault-free, full | 16/50 (Set D) | 34.2 % | unscored |
+| valid report, full | - | 99.5 % | 100.0 % |
+| escalation rate (domains >= 2) | - | 84.6 % | 46.0 % |
+
+Publishable boundary: escalation pays on the campus it was tuned for and does not transfer zero-shot; the next experiment is a small fine-tune on external data. Caveats: flags are forced when no threshold fires (58.8 % of cases), campus sensor roles are forced onto RTU channels, thresholds are fitted per dataset (a threshold confound, not deployed rules.go), and LBNL is single-fault simulated/lab data (no cross-domain co-occurrence). Source: `proofs/2026-11-30_lbnl/RESULTS.md`, `results.json`.
+
+**Live skip test on the board (21 stories, 7 incidents).** 9 of 10 normal stories opened no incident, which measures the mitigation that live incidents only start from a rule flag; 1 normal story opened a sensor_fault incident (not skipped). The skip rule fired 0 times, so no live saving is shown (reasoner time saved 0 s). 0 abnormal stories were wrongly skipped, and the F-024-like story opened a warning incident, so it was not hidden. 7 of 10 abnormal stories opened no incident within the 118-min feed (4-of-8 gate and feed design): a test limitation, inconclusive on the skip. Source: `proofs/2026-11-30_skiplive/results.json`.

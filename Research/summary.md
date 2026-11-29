@@ -28,7 +28,7 @@ Set A 200 real windows (unscored). Set B 153 injected + 58 new 5+ cases = 211 (N
 
 ## Value of the agents (#4)
 
-Full vs Mode 2-fair: both-correct is a **tie** (153: b = 14, c = 25, p = 0.11; 211: p = 0.32). Mode 2-fair has the higher label point estimate (88.2 vs 81.0 on 153), also not significant. What the agents do give: no sensor_fault label collapse (5+ new: Mode 2 9 % vs full 100 %) and fewer false alarms on normal windows (Set D: 16/50 vs 24/50). The old "Mode 2 misses 22/88 criticals" was a raw-scoring artefact: with today's guards it misses 0/88. Claim only: agents help on sensor faults and false alarms, not on root-cause labelling. Label-bias prompt: 69.7 = 69.7 %, no gain (p = 1.0), not adopted.
+Full vs Mode 2-fair: both-correct is a **tie** (153: b = 14, c = 25, p = 0.11; 211: p = 0.32). Mode 2-fair has the higher label point estimate (88.2 vs 81.0 on 153), also not significant. What the agents do give: no sensor_fault label collapse (5+ new: Mode 2 9 % vs full 100 %) and fewer false alarms on normal windows (Set D: 16/50 vs 24/50). The old "Mode 2 misses 22/88 criticals" (raw paper scoring, pre-guard, checked against `2026-11-29_rerun/RESULTS.md`; HISTORICAL) was a raw-scoring artefact: with today's guards it misses 0/88. Claim only: agents help on sensor faults and false alarms, not on root-cause labelling. Label-bias prompt: 69.7 = 69.7 %, no gain (p = 1.0), not adopted.
 
 ## RQ3: triggers (#2, #6) with Go-derived inputs
 
@@ -46,6 +46,9 @@ Inputs now come from the deployed Go rules (1311 sensors; 0 status or pattern ch
 
 - **`domains >= 2` no longer saves anything** (90.9 % escalation, up from 73.8 % with the approximated inputs). It is collinear with flagged-domains >= 2 (phi 0.83), and flagged-domains is identical to the site-tree trigger (phi 1.0). They are one trigger.
 - **Recommended trigger: the all-normal skip.** Highest both-correct of the real policies, false alarms 8 % vs 36 %; its gain over `always` sits inside overlapping CIs.
+- **Rishit's trigger `domains >= 2 OR disagree`** (2026-11-30 `RESULTS.md` line 35): escalates 92.8 %, both-correct 66.3 %, D false alarm 28 %. It is not recommended: it escalates almost as often as `always`, saves nothing, and keeps the false-alarm cost, whereas the all-normal skip reaches 69.6 % both at 84.1 % escalation with 8 % false alarms.
+- **Missed criticals, full vs cheap, paired exact McNemar** (`proofs/2026-11-30_next/s8_crit_mcnemar.py`, `s8_crit_mcnemar.json`): Set B 153: 0/88 vs 3/88 (b = 0, c = 3, p = 0.25, not significant); Set B 211: 7/116 vs 14/116 (b = 0, c = 7, p = 0.016). Full never misses one that cheap catches.
+- **Causal-cheap on the same 153:** 58.2 % both-correct (post-hoc rule) vs full 79.1 % (b = 51, c = 19, p = 0.0002); the strict template's 25.5 % is the label-limited floor.
 - Cheaper triggers (any critical, disagree) escalate about half the cases and lose 9-10 points; the oracle is about 4 points above the skip at 35.5 % escalation. No trigger beats always-escalating on accuracy beyond noise.
 
 ## False alarms are the real cost (#7)
@@ -65,7 +68,25 @@ Host: full path 1.6-3.7x cheap. Board live: 5-6x (18-37 s). Set C: agents grow ~
 
 ## Baselines
 
-**The rules baseline is circular (#10):** Mode 1 scores F1 1.000 on detection because the injected gold labels were generated from the same rule logic. It is an upper bound by construction, not evidence that rules beat the LLM. On labelling Mode 1 reached 17.0 % against 78.4 % full (2026-11-26 run). Isolation Forest (F1 0.903) and STL (0.882) detect events but cannot separate sensor faults and false-alarm on 36-44 % of normal windows.
+**The rules baseline is circular (#10):** Mode 1 scores F1 1.000 on detection because the injected gold labels were generated from the same rule logic. It is an upper bound by construction, not evidence that rules beat the LLM. On labelling Mode 1 reached 17.0 % against 78.4 % full (HISTORICAL, 2026-11-26 run, pre-guards; superseded by the 2026-11-29 rerun, where Set B 153 label is cheap 27.5 / full 81.0, and the 211-case label is 30.3 / 55.9 post-hoc causal / 72.0). Isolation Forest (F1 0.903) and STL (0.882) detect events but cannot separate sensor faults and false-alarm on 36-44 % of normal windows.
+
+## External validation (LBNL, #8 live skip test)
+
+**External validation (LBNL RTU, zero-shot, 144 fault windows from 72 scenarios + 38 fault-free).** The models do not transfer zero-shot. Label+severity: full 1.4 % [0.0, 3.5], cheap 0.0 %; label accuracy about 3 % (cheap 3.5, full 2.8, m2 6.2). Missed critical: full 19/20, cheap 20/20. False alarm on fault-free: 34.2 % [21.1, 50.0] (full). Escalation still raises severity accuracy (cheap 0.7 to full 24.3 %, McNemar p < 0.001) but not diagnosis (both-correct delta 1.4 pp, p = 0.5). Valid report 99.5 % (full) / 98.9 % (m2): the output format transfers. Step 5 table (three columns):
+
+| metric | IIIT-H | LBNL | SDH |
+|---|---|---|---|
+| severity acc, cheap / full | 81.5 / 93.4 | 0.7 / 24.3 | unscored |
+| label acc, cheap / full | 30.3 / 72.0 | 3.5 / 2.8 | unscored |
+| label+severity, cheap / full | 28.9 / 69.7 | 0.0 / 1.4 | unscored |
+| missed critical, cheap / full | 14/116 / 7/116 | 20/20 / 19/20 | unscored |
+| false alarm on fault-free, full | 16/50 (Set D) | 34.2 % | unscored |
+| valid report, full | - | 99.5 % | 100.0 % |
+| escalation rate (domains >= 2) | - | 84.6 % | 46.0 % |
+
+Publishable boundary: escalation pays on the campus it was tuned for and does not transfer zero-shot; the next experiment is a small fine-tune on external data. Caveats: flags are forced when no threshold fires (58.8 % of cases), campus sensor roles are forced onto RTU channels, thresholds are fitted per dataset (a threshold confound, not deployed rules.go), and LBNL is single-fault simulated/lab data (no cross-domain co-occurrence). Source: `proofs/2026-11-30_lbnl/RESULTS.md`, `results.json`.
+
+**Live skip test on the board (21 stories, 7 incidents).** 9 of 10 normal stories opened no incident, which measures the mitigation that live incidents only start from a rule flag; 1 normal story opened a sensor_fault incident (not skipped). The skip rule fired 0 times, so no live saving is shown (reasoner time saved 0 s). 0 abnormal stories were wrongly skipped, and the F-024-like story opened a warning incident, so it was not hidden. 7 of 10 abnormal stories opened no incident within the 118-min feed (4-of-8 gate and feed design): a test limitation, inconclusive on the skip. Source: `proofs/2026-11-30_skiplive/results.json`.
 
 ## Limits and validity
 

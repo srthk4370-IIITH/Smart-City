@@ -4,8 +4,8 @@ export default function mount(ctx) {
 
   const vs = (a, b) => h('span', null, a, h('small', { text: b }));
   const kpis = [
-    ui.stat('Both label and severity correct', vs('79.1 %', ' vs 25.5 %'),
-      'With escalation to the cross-domain reasoner, against agents + template alone (paper Set B, 153 cases, rerun with the current app logic on 29 Nov).',
+    ui.stat('Both label and severity correct', vs('79.1 %', ' vs 58.2 %'),
+      'With escalation to the cross-domain reasoner, against the cheap path with a causal label rule (post-hoc), same 153 paper Set B cases, rerun with the current app logic on 29 Nov. Footnote: the strict cheap template, label limited, scores 25.5 %.',
       { source: ['proofs/2026-11-29_rerun/RESULTS.md', 'proofs/2026-11-29_rerun/current_numbers.json'], accent: true }),
     ui.stat('Critical breach → incident', '5.6', 'Fast path: two readings past the critical limit open an incident without waiting for the AI.',
       { unit: 's', source: ['proofs/2026-10-28_master/FACTS_2026-10-29.md'] }),

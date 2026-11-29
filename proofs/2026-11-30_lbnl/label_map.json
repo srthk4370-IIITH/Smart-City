@@ -1,0 +1,20 @@
+{
+ "about": "ADDENDUM step 2 pre-registered label map: LBNL FDD RTU scenario -> app report label + severity. Written 2026-11-29 BEFORE any model output on LBNL data (no LBNL run exists). Frozen by FROZEN.txt (md5 + timestamp); never edited after. Strict score uses label+severity; lenient label score also accepts alt_labels (secondary metric only).",
+ "source": "LBNL FDD Data Sets RTU zip (fdddata.lbl.gov/data/Simulated_LBNL_FDD_Data_Sets_RTU/LBNL_FDD_Data_Sets_RTU.zip, DOI 10.25984/1881324, CC-BY 4.0): ORNL_RTU (experimental, FRP Oak Ridge) + Simulated RTU (NREL Modelica-Spawn). Field sites (Site1/Site2) not in this zip -> not used.",
+ "severity_rule": "sensor bias -> sensor_fault; ORNL control/actuator faults (damper, economizer setpoint) -> warning; simulated refrigerant/heat-exchanger faults -> warning, except the top intensity tier of each family -> critical; fault-free -> normal",
+ "families": {
+  "SA_temp_bias": {"label": "sensor_fault", "severity": "sensor_fault", "affected_domains": ["hvac"], "alt_labels": [], "why": "supply-air temperature sensor reads biased (2/4 C)"},
+  "Inc_Eco_SP": {"label": "ventilation_issue", "severity": "warning", "affected_domains": ["hvac"], "alt_labels": ["hvac_or_thermal_issue"], "why": "economizer changeover setpoint wrong -> wrong outdoor-air fraction"},
+  "OA_damper_stuck": {"label": "ventilation_issue", "severity": "warning", "affected_domains": ["hvac"], "alt_labels": ["hvac_or_thermal_issue"], "why": "outdoor-air damper stuck (5/10/50/100 %) -> ventilation air wrong"},
+  "condfouling": {"label": "hvac_or_thermal_issue", "severity": "warning", "critical_at": ["40", "50"], "affected_domains": ["hvac"], "alt_labels": ["power_load_anomaly"], "why": "condenser airflow reduced"},
+  "evapfouling": {"label": "hvac_or_thermal_issue", "severity": "warning", "critical_at": ["40", "50"], "affected_domains": ["hvac"], "alt_labels": ["power_load_anomaly"], "why": "evaporator airflow reduced"},
+  "liquidpipe": {"label": "hvac_or_thermal_issue", "severity": "warning", "critical_at": ["08", "10"], "affected_domains": ["hvac"], "alt_labels": ["power_load_anomaly"], "why": "liquid-line restriction"},
+  "suctionpipe": {"label": "hvac_or_thermal_issue", "severity": "warning", "critical_at": ["06", "09"], "affected_domains": ["hvac"], "alt_labels": ["power_load_anomaly"], "why": "suction-line restriction"},
+  "overcharge": {"label": "hvac_or_thermal_issue", "severity": "warning", "critical_at": ["20"], "affected_domains": ["hvac"], "alt_labels": ["power_load_anomaly"], "why": "refrigerant overcharge"},
+  "undercharge": {"label": "hvac_or_thermal_issue", "severity": "warning", "critical_at": ["20"], "affected_domains": ["hvac"], "alt_labels": ["power_load_anomaly"], "why": "refrigerant undercharge"},
+  "ERTU": {"label": "normal_operation", "severity": "normal", "affected_domains": [], "alt_labels": [], "why": "ORNL fault-free (negative control; second half of days only, first half fits thresholds)"},
+  "baseline": {"label": "normal_operation", "severity": "normal", "affected_domains": [], "alt_labels": [], "why": "simulated fault-free (negative control; second half of days only)"}
+ },
+ "unmappable_excluded": [],
+ "unmappable_note": "every scenario in the zip has an honest single-label mapping; none excluded"
+}
