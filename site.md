@@ -14,10 +14,18 @@
    `SUPABASE_SERVICE_ROLE_KEY=sb_secret_... python Website_esw/tools/create_demo_user.py`
    Creds: `demo@smartcity-demo.dev` / `smartcity-demo-2026`. Until this runs, "Try the demo" shows "Wrong email or password".
    Note: the trigger also blocks admin-API password resets for the demo user; disable it first if you ever re-run the script.
-3. **Deploy**: `cd Website_esw && sh build.sh && npx wrangler@3.114.0 pages deploy dist --project-name smart-city-esw --branch main`
+2b. **Live refresh** (else fleet falls back to 60 s polling): in Supabase SQL editor run
+   `alter publication supabase_realtime add table public.incident_reports, public.decisions, public.board_health;`
+3. **Deploy** (PowerShell 5: use `;` not `&&`): `cd Website_esw && sh build.sh && npx wrangler@3.114.0 pages deploy dist --project-name smart-city-esw --branch main`
 4. Open https://smart-city-esw.pages.dev/fleet/ -> "Try the demo" -> check that charts fill with real data (only tested on mock data so far).
 
-## Decide
+## Owner decisions 2026-12-01
+- Demo creds: NOT on site; README.md only. Anon INSERT: keep for now. Demo user sees all data (no masking).
+- Build: live auto-refresh, filters in URL, QR -> fleet deep link (agent running), board fog queue overflow parked to disk (agent running, APK redeploy with rollback).
+- Relay startup: done, logon task "SmartCity relay" -> proofs/2026-11-16_phase1/tools/start_relays.ps1 (remove: `Unregister-ScheduledTask "SmartCity relay"`).
+- Stray C:\c folder: was empty folders only, deleted.
+
+## Decide (answered above, kept for history)
 - Demo creds shown openly on login card, or only shared on request? (Currently open.)
 - Keep anon INSERT on the 4 report tables (the board posts without login)? Safer: per-board key / signed rows, but needs an app change.
 - Public read-only demo means anyone sees real incident reports (titles, buildings, actors in decisions). OK for the eval, or anonymise actors/buildings for demo users?

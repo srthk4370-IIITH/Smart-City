@@ -153,7 +153,7 @@ func TestSupabaseParksPoisonRowAndKeepsOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := x.Stats()
-	if st["queued"].(int) != 0 || st["parked"].(int) != 1 || st["sent"].(int) != 1 || st["offline_since_unix"].(int64) != 0 ||
+	if st["queued"].(int) != 0 || st["refused"].(int) != 1 || st["sent"].(int) != 1 || st["offline_since_unix"].(int64) != 0 ||
 		st["last_ok_unix"].(int64) == 0 {
 		t.Fatal("stats", st)
 	}
@@ -234,5 +234,100 @@ func TestSupabaseSeenPrune(t *testing.T) {
 	x.OnIncident(line)
 	if x.seen["INC-1"].Closed == 0 {
 		t.Fatal("closed time not recorded", x.seen["INC-1"])
+	}
+}
+
+// 2026-12-01 fog park: long offline, 20k rows -> none lost, order kept, restart recovers the overflow file.
+func TestSupabaseFogParkNoLossOrderRestart(t *testing.T) {
+	var mu sync.Mutex
+	var got []int
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var m struct {
+			I int `json:"i"`
+		}
+		json.Unmarshal(b, &m)
+		mu.Lock()
+		got = append(got, m.I)
+		mu.Unlock()
+		w.WriteHeader(201)
+	}))
+	defer ts.Close()
+	dir := t.TempDir()
+	x := testSupa(ts.URL, dir)
+	x.boardSent = true
+	const N = 20000
+	for i := 1; i <= N; i += 50 {
+		var b []sbRow
+		for j := i; j < i+50; j++ {
+			b = append(b, sbRow{T: "incident_reports", D: map[string]any{"i": j}})
+		}
+		x.enqueueLocked(b...)
+	}
+	if len(x.rows) != sbMaxRows || x.parkedN != N-sbMaxRows || x.parkedDropped != 0 {
+		t.Fatalf("rows %d parked %d dropped %d", len(x.rows), x.parkedN, x.parkedDropped)
+	}
+	st := x.Stats()
+	if st["parked"] != N-sbMaxRows || st["parked_dropped"] != 0 {
+		t.Fatalf("stats %v", st)
+	}
+	// restart mid-way: new instance loads queue + overflow, sends part, restarts again
+	y := testSupa(ts.URL, dir)
+	y.boardSent = true
+	y.load()
+	if len(y.rows) != sbMaxRows || y.parkedN != N-sbMaxRows {
+		t.Fatalf("reload rows %d parked %d", len(y.rows), y.parkedN)
+	}
+	y.mu.Lock()
+	y.refillLocked(0) // no-op
+	y.mu.Unlock()
+	for k := 0; k < 3000; k++ { // send 3000 rows by hand (drains below half cap)
+		y.mu.Lock()
+		if y.parkedN > 0 && len(y.rows) < sbMaxRows/2 {
+			y.refillLocked(sbMaxRows / 2)
+		}
+		r := y.rows[0]
+		y.mu.Unlock()
+		if err := y.post(r); err != nil {
+			t.Fatal(err)
+		}
+		y.mu.Lock()
+		y.removeIDLocked(r.ID)
+		if k%1000 == 999 {
+			y.saveLocked()
+		}
+		y.mu.Unlock()
+	}
+	z := testSupa(ts.URL, dir)
+	z.boardSent = true
+	z.load()
+	if err := z.flush(); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != N || z.parkedN != 0 || len(z.rows) != 0 {
+		t.Fatalf("sent %d (want %d) parked %d rows %d", len(got), N, z.parkedN, len(z.rows))
+	}
+	for i, v := range got {
+		if v != i+1 {
+			t.Fatalf("order broken at %d: %d", i, v)
+		}
+	}
+}
+
+func TestSupabaseFogParkDiskCapEvictsOldest(t *testing.T) {
+	x := testSupa("http://127.0.0.1:1", t.TempDir())
+	x.boardSent = true
+	x.parkMax = 200 << 10
+	for i := 1; i <= sbMaxRows+4000; i += 50 {
+		var b []sbRow
+		for j := i; j < i+50; j++ {
+			b = append(b, sbRow{T: "incident_reports", D: map[string]any{"i": j, "pad": strings.Repeat("x", 100)}})
+		}
+		x.enqueueLocked(b...)
+	}
+	if x.parkedDropped == 0 || x.parkedBytes > x.parkMax || x.parkedN+x.parkedDropped != 4000 {
+		t.Fatalf("n %d dropped %d bytes %d", x.parkedN, x.parkedDropped, x.parkedBytes)
 	}
 }

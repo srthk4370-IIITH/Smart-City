@@ -6,6 +6,7 @@ package main
 // and sent in the background with backoff; the engine never waits on the network.
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
@@ -67,7 +68,10 @@ type supaSync struct {
 	s                     *Server
 	// night sweep 2026-11-27 #11/#46: status and row bookkeeping
 	nextID       int64
-	sent, parked int
+	sent, refused int
+	// 2026-12-01 fog park: rows past the in-memory cap go to supabase_overflow.jsonl (not dropped until fog_park_max_mb)
+	parkedN, parkedDropped int
+	parkedBytes, parkMax    int64
 	headFails    int       // row-level failures of the current head row
 	offlineSince time.Time // first failed flush of the current outage
 }
@@ -127,6 +131,7 @@ func (x *supaSync) load() {
 			x.rows[i].ID = x.nextID
 		}
 	}
+	x.scanParked()
 	if b, err := os.ReadFile(x.seenPath()); err == nil {
 		json.Unmarshal(b, &x.seen)
 	}
@@ -169,35 +174,56 @@ func (x *supaSync) saveSeenLocked() {
 	}
 }
 
-// enqueueLocked adds rows and enforces the cap: oldest health rows go first, then the oldest rows.
+// enqueueLocked adds rows. Past the in-memory cap the newest rows are parked on disk (supabase_overflow.jsonl) in
+// order, never dropped (owner 2026-12-01); only if that write fails does the old rule apply: oldest health rows go
+// first, then the oldest rows.
 func (x *supaSync) enqueueLocked(rs ...sbRow) {
 	for i := range rs {
 		x.nextID++
 		rs[i].ID = x.nextID
 	}
-	x.rows = append(x.rows, rs...)
-	size := func() int {
-		n := 0
-		for _, r := range x.rows {
-			b, _ := json.Marshal(r)
-			n += len(b) + 1
-		}
-		return n
+	if x.parkedN > 0 && x.parkAppendLocked(rs) { // older rows are already on disk: keep order
+		x.saveSeenLocked()
+		x.wakeFlush()
+		return
 	}
-	for len(x.rows) > sbMaxRows || (len(x.rows) > 1 && size() > sbMaxBytes) {
-		drop := -1
-		for i, r := range x.rows {
-			if r.T == "board_health" {
-				drop = i
-				break
+	x.rows = append(x.rows, rs...)
+	sizes := make([]int, len(x.rows))
+	total := 0
+	for i, r := range x.rows {
+		b, _ := json.Marshal(r)
+		sizes[i] = len(b) + 1
+		total += sizes[i]
+	}
+	keep, kept := len(x.rows), total
+	for keep > 1 && (keep > sbMaxRows || kept > sbMaxBytes) {
+		keep--
+		kept -= sizes[keep]
+	}
+	if keep < len(x.rows) {
+		over := append([]sbRow(nil), x.rows[keep:]...)
+		if x.parkAppendLocked(over) {
+			x.rows = x.rows[:keep:keep]
+		} else {
+			for len(x.rows) > sbMaxRows || (len(x.rows) > 1 && total > sbMaxBytes) {
+				drop := 0
+				for i, r := range x.rows {
+					if r.T == "board_health" {
+						drop = i
+						break
+					}
+				}
+				total -= sizes[drop]
+				sizes = append(sizes[:drop], sizes[drop+1:]...)
+				x.rows = append(x.rows[:drop], x.rows[drop+1:]...)
 			}
 		}
-		if drop < 0 {
-			drop = 0
-		}
-		x.rows = append(x.rows[:drop], x.rows[drop+1:]...)
 	}
 	x.saveLocked()
+	x.wakeFlush()
+}
+
+func (x *supaSync) wakeFlush() {
 	select {
 	case x.wake <- struct{}{}:
 	default:
@@ -434,6 +460,9 @@ func (x *supaSync) flush() error {
 			x.nextID++
 			x.rows = append([]sbRow{{T: "boards", D: map[string]any{"board_id": x.board, "site": x.site}, ID: x.nextID}}, x.rows...)
 		}
+		if x.parkedN > 0 && len(x.rows) < sbMaxRows/2 && x.refillLocked(sbMaxRows/2) > 0 {
+			dirty = true
+		}
 		if len(x.rows) == 0 {
 			x.mu.Unlock()
 			return nil
@@ -471,7 +500,7 @@ func (x *supaSync) flush() error {
 
 // parkLocked keeps a refused row on the board (supabase_parked.jsonl, last 1 MB) for a later look; never re-sent.
 func (x *supaSync) parkLocked(r sbRow, why string) {
-	x.parked++
+	x.refused++
 	b, _ := json.Marshal(map[string]any{"at": nowTime().UTC().Format(time.RFC3339), "error": why, "row": r})
 	p := filepath.Join(x.dir, "supabase_parked.jsonl")
 	if appendSync(p, append(b, '\n')) == nil {
@@ -490,7 +519,7 @@ func (x *supaSync) Stats() map[string]any {
 	if !x.offlineSince.IsZero() {
 		off = x.offlineSince.Unix()
 	}
-	return map[string]any{"enabled": true, "queued": len(x.rows), "sent": x.sent, "parked": x.parked, "last_ok": lo,
+	return map[string]any{"enabled": true, "queued": len(x.rows), "sent": x.sent, "parked": x.parkedN, "parked_dropped": x.parkedDropped, "refused": x.refused, "last_ok": lo,
 		"last_ok_unix": lou, "last_error": x.lastErr, "offline_since_unix": off}
 }
 
@@ -534,4 +563,125 @@ func supaStats() any {
 		return map[string]any{"enabled": false}
 	}
 	return supa.Stats()
+}
+
+// ---- fog park (2026-12-01): overflow rows live on disk, oldest-first, until the disk cap ----
+
+func (x *supaSync) overflowPath() string { return filepath.Join(x.dir, "supabase_overflow.jsonl") }
+
+func (x *supaSync) parkCap() int64 {
+	if x.parkMax > 0 {
+		return x.parkMax
+	}
+	return int64(profInt("fog_park_max_mb", 200, 1, 4000)) << 20
+}
+
+// scanParked counts the overflow file at start and lifts nextID above any parked id.
+func (x *supaSync) scanParked() {
+	x.parkedN, x.parkedBytes = 0, 0
+	f, err := os.Open(x.overflowPath())
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		var r sbRow
+		if json.Unmarshal(sc.Bytes(), &r) == nil && r.T != "" {
+			x.parkedN++
+			x.parkedBytes += int64(len(sc.Bytes()) + 1)
+			if r.ID > x.nextID {
+				x.nextID = r.ID
+			}
+		}
+	}
+}
+
+// parkAppendLocked appends rows to the overflow file (fsync). False = write failed, caller keeps the rows.
+func (x *supaSync) parkAppendLocked(rs []sbRow) bool {
+	if len(rs) == 0 {
+		return true
+	}
+	var buf bytes.Buffer
+	for _, r := range rs {
+		b, _ := json.Marshal(r)
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	if err := appendSync(x.overflowPath(), buf.Bytes()); err != nil {
+		log.Printf("supabase: park write failed: %v", err)
+		return false
+	}
+	x.parkedN += len(rs)
+	x.parkedBytes += int64(buf.Len())
+	if x.parkedBytes > x.parkCap() {
+		x.evictParkedLocked()
+	}
+	return true
+}
+
+// evictParkedLocked drops the oldest parked rows past the disk cap (counted in parked_dropped).
+func (x *supaSync) evictParkedLocked() {
+	b, err := os.ReadFile(x.overflowPath())
+	if err != nil {
+		return
+	}
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	total, i := int64(len(b)), 0
+	for ; i < len(lines)-1 && total > x.parkCap(); i++ {
+		total -= int64(len(lines[i]) + 1)
+		x.parkedDropped++
+	}
+	x.rewriteParkedLocked(lines[i:])
+}
+
+func (x *supaSync) rewriteParkedLocked(lines []string) {
+	var buf bytes.Buffer
+	n := 0
+	for _, l := range lines {
+		if l != "" {
+			buf.WriteString(l)
+			buf.WriteByte('\n')
+			n++
+		}
+	}
+	tmp := x.overflowPath() + ".part"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	_, werr := f.Write(buf.Bytes())
+	serr := f.Sync()
+	f.Close()
+	if werr != nil || serr != nil {
+		return
+	}
+	if os.Rename(tmp, x.overflowPath()) == nil {
+		x.parkedN, x.parkedBytes = n, int64(buf.Len())
+	}
+}
+
+// refillLocked moves up to n parked rows (oldest first) back into the queue. The queue is saved before the overflow
+// file shrinks, so a crash in between duplicates rows (the server upserts) instead of losing them.
+func (x *supaSync) refillLocked(n int) int {
+	b, err := os.ReadFile(x.overflowPath())
+	if err != nil {
+		x.parkedN, x.parkedBytes = 0, 0
+		return 0
+	}
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	took, i := 0, 0
+	var add []sbRow
+	for ; i < len(lines) && took < n; i++ {
+		var r sbRow
+		if json.Unmarshal([]byte(lines[i]), &r) == nil && r.T != "" {
+			add = append(add, r)
+			took++
+		}
+	}
+	x.rows = append(x.rows, add...)
+	x.saveLocked()
+	x.rewriteParkedLocked(lines[i:])
+	return took
 }
