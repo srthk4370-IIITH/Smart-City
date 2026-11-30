@@ -224,6 +224,44 @@ def page_manifest(pages_dir: Path) -> dict:
     return {"pages": pages, "assets": assets}
 
 
+SEARCH_CACHE = WEB / "build" / "search_index.cache.json"   # plain, local only (gitignored); used when the crawler cannot run
+
+
+def build_search_index(out: Path, password: str, aes: AESGCM) -> int:
+    """Crawl the built dist in headless Chromium (build/make_index.js), then encrypt the index like every page file."""
+    import subprocess, tempfile
+    tmp = Path(tempfile.mkdtemp()) / "idx.json"
+    env = dict(os.environ, SITE_PASSWORD=password)
+    node = shutil.which("node")
+    raw = None
+    if node:
+        r = subprocess.run([node, str(WEB / "build" / "make_index.js"), str(out), str(tmp)], env=env, text=True, encoding="utf-8", errors="replace", capture_output=True)
+        sys.stdout.write(r.stdout[-1500:])
+        if r.returncode == 0 and tmp.exists():
+            raw = tmp.read_bytes()
+            SEARCH_CACHE.write_bytes(raw)
+        else:
+            log("warn: search crawl failed: " + (r.stderr or "")[-600:].encode("ascii", "replace").decode())
+    if raw is None and SEARCH_CACHE.exists():
+        raw = SEARCH_CACHE.read_bytes()
+        log("warn: using cached search index (crawler unavailable) - may be stale")
+    if raw is None:
+        log("warn: NO search index (global search will only find page and tab titles)")
+        raw = b"[]"
+    encrypt_to(aes, raw, "pages/_search.json", out / "pages" / "_search.json.enc")
+    shutil.rmtree(tmp.parent, ignore_errors=True)
+    entries = json.loads(raw)
+    # leak check: distinctive index text must not appear in any plaintext dist file
+    probes = [e["x"][:40].encode("utf-8") for e in entries[:: max(1, len(entries) // 60)] if len(e.get("x", "")) >= 30]
+    for f in out.rglob("*"):
+        if f.is_file() and f.suffix != ".enc":
+            blob = f.read_bytes()
+            for pr in probes:
+                if pr in blob:
+                    sys.exit(f"LEAK: search text found in plain {f}")
+    return len(entries)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-collect", action="store_true", help="skip build/collect (use data/ as it is)")
@@ -298,6 +336,7 @@ def main() -> int:
     encrypt_to(aes, json.dumps(manifest).encode("utf-8"), "pages/_manifest.json", out / "pages" / "_manifest.json.enc")
 
     copy_plain(out)
+    n_search = build_search_index(out, password, aes)
 
     # ---- leak checks
     pw_bytes = password.encode("utf-8")
@@ -319,7 +358,7 @@ def main() -> int:
 
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     log(f"ok: {n_data} data files + {n_pages} page files encrypted, data from "
-        f"{'src/dev-mock (MOCK)' if data_dir == MOCK else 'data/'}; dist = {size / 1e6:.1f} MB at {out}")
+        f"{'src/dev-mock (MOCK)' if data_dir == MOCK else 'data/'}; {n_search} search entries; dist = {size / 1e6:.1f} MB at {out}")
     return 0
 
 

@@ -4,6 +4,7 @@ import * as charts from './charts.js';
 import { createUI, h, PAGES, SECTIONS } from './ui.js';
 import { createData } from './data.js';
 import * as deck from './deck.js';
+import * as search from './search.js';
 
 // header pages + pages reused inside sections (reachable by hash)
 const ROUTES = ['home', 'research', 'production', 'showcase', 'deck', 'rawdata', 'decisions', 'qa'];
@@ -19,6 +20,19 @@ let glossary = {};
 let data = null;
 let ui = null;
 let current = { cleanup: null, token: 0 };
+let palette = null;
+
+// search entries = encrypted build-time index + one entry per page / sub-tab (so titles are findable too)
+async function buildSearchEntries() {
+  let idx = [];
+  try { idx = await decryptJSON('pages/_search.json'); } catch (e) { console.warn('[search] no index in this build'); }
+  const tabs = [];
+  for (const p of PAGES) {
+    if (SECTIONS[p.id]) for (const t of SECTIONS[p.id]) tabs.push({ p: p.id, t: t.id, pt: p.title, tl: t.label, k: 'tab', x: t.label, d: p.title + ' tab', id: '' });
+    else tabs.push({ p: p.id, t: '', pt: p.title, tl: '', k: 'tab', x: p.title, d: p.sub || '', id: '' });
+  }
+  return tabs.concat(idx);
+}
 
 // ---------------------------------------------------------------- gate
 function showGate(msg, isError) {
@@ -110,7 +124,13 @@ async function enter() {
   data = createData();
   ui = createUI({ data, glossary });
   ui._asset = asset;
-  window.SITE = { charts, ui, data, deck }; // handy in the console
+  if (!palette) {
+    palette = search.createPalette({ loadIndex: buildSearchEntries, go: (hash) => { location.hash = hash; }, pages: PAGES });
+    document.addEventListener('click', (e) => { const b = e.target.closest('[data-open-search]'); if (b) { e.preventDefault(); palette.show(); } });
+    document.getElementById('search').addEventListener('click', () => palette.show());
+  }
+  setTimeout(() => palette.preload(), 1500);
+  window.SITE = { charts, ui, data, deck, search }; // handy in the console
   document.body.classList.remove('locked');
   route();
 }
@@ -203,6 +223,11 @@ async function route(opts) {
     current.cleanup = () => cleanups.forEach((f) => f());
     if (keepScroll) requestAnimationFrame(() => window.scrollTo(0, y));
     ui.enhanceTerms(root);
+    if (page !== 'home') {
+      const tb = search.mountTabSearch(root, sub ? (SECTIONS[page].find((t) => t.id === sub) || {}).label : (PAGES.find((x) => x.id === page) || {}).title);
+      current.cleanup = () => { cleanups.forEach((f) => f()); tb.destroy(); };
+    }
+    if (!keepScroll && (query.at || query.hl)) cleanups.push(search.jumpAfterRender(root, query, null));
     // move focus to the page for keyboard and screen-reader users (not on first load)
     const focusTarget = root.querySelector('h1, .statement, .anchor') || root;
     if (route._moved) { focusTarget.tabIndex = -1; focusTarget.focus({ preventScroll: true }); }

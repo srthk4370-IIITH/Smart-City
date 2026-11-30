@@ -82,6 +82,20 @@ func applyTrueTime(truth time.Time, src string) {
 	if diff < 0 {
 		diff = -diff
 	}
+	// Device clock got fixed while running (e.g. auto_time turned on): truth agrees with the device clock but
+	// the app still adds the old RTC offset. Drop the stale offset and the monotonic hold (2026-12-01 bug:
+	// app time jumped to 2030 and the true Date was rejected as absurd).
+	if !needClockFix() && diff > 24*time.Hour && absDur(truth.Sub(dev)) <= 24*time.Hour {
+		want := truth.Sub(dev)
+		netClock.off.Store(int64(want))
+		netClock.last.Store(truth.UnixNano())
+		netClock.set.Store(true)
+		netClock.src, netClock.at = src, time.Now()
+		log.Printf("clock: device clock was fixed; dropped stale offset (app clock %s -> %s via %s)",
+			cur.Format(time.RFC3339), truth.Format(time.RFC3339), src)
+		netPersist(want)
+		return
+	}
 	if diff > 366*24*time.Hour && !needClockFix() {
 		log.Printf("clock: rejecting absurd Date %s from %s (clock %s)", truth.Format(time.RFC3339), src, cur.Format(time.RFC3339))
 		return
@@ -109,6 +123,13 @@ func applyTrueTime(truth time.Time, src string) {
 	netClock.off.Store(int64(next))
 	log.Printf("clock: corrected by %s via %s (offset now %s)", delta.Round(time.Second), src, next.Round(time.Second))
 	netPersist(want)
+}
+
+func absDur(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
 }
 
 // netPersist writes the TRUE offset (truth - device clock, whole seconds) when it moved >= 5 s since the last

@@ -25,6 +25,18 @@
 - Relay startup: done, logon task "SmartCity relay" -> proofs/2026-11-16_phase1/tools/start_relays.ps1 (remove: `Unregister-ScheduledTask "SmartCity relay"`).
 - Stray C:\c folder: was empty folders only, deleted.
 
+## Board clock (2026-12-01 03:40 IST)
+- Board had auto_time OFF and RTC at 2023 -> HTTPS cert checks failed -> Wi-Fi "limited connection" (hotspot too) and OpenVPN TLS fail. Fixed: `settings put global auto_time 1` -> device clock correct, HTTPS 200.
+- BUG found (clocknet.go applyTrueTime): when the device clock gets fixed while the app runs, the old +3.2-year offset stays, app time jumps to 2030 and true network time is rejected as "absurd" (needClockFix false) + clock never moves back. Mitigated by app restart (timeSyncOffset ignores >24 h offsets on a sane clock): now offset 0, no 2030-stamped incidents. Some Supabase health rows from the ~25-min window may carry 2030 times.
+- Code fix DONE + deployed 2026-12-01 04:00 IST (proofs/2026-12-01_clockfix/RESULT.md, rollback there).
+
+## qidk-nasa fuzzy search (built, NOT deployed: needs your site password)
+- Global search: Ctrl/Cmd+K anywhere, nav magnifier, Home hero bar -> jumps to page/tab/section. Per-tab bar on every page (`/`, Enter/Shift+Enter, Esc). Typo-tolerant (4+ letter words).
+- Index encrypted like the pages; build aborts if index text leaks into plain files.
+- YOU run (PowerShell 5, from C:\Users\hp\Desktop\qidk):
+  `$env:SITE_PASSWORD='<real>'; py -3 Website\build\build.py --no-collect; cd Website; npx wrangler pages deploy dist --project-name qidk-nasa --branch main`
+  Check the build prints "search entries"; "search crawl failed" = stale/empty index (needs Node + Playwright).
+
 ## Decide (answered above, kept for history)
 - Demo creds shown openly on login card, or only shared on request? (Currently open.)
 - Keep anon INSERT on the 4 report tables (the board posts without login)? Safer: per-board key / signed rows, but needs an app change.

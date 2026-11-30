@@ -82,6 +82,29 @@ func TestNetClockSlewForwardAndBackwardHold(t *testing.T) {
 	}
 }
 
+// 2026-12-01: RTC in 2023, offset learned, then auto_time fixes the device clock while the app runs.
+// The stale offset must be dropped (app time was stuck in 2030 with the true Date rejected as absurd).
+func TestNetClockDeviceFixedWhileRunning(t *testing.T) {
+	dev := time.Date(2023, 9, 27, 0, 0, 0, 0, time.UTC)
+	netClockReset(t, dev)
+	truth := time.Date(2026, 11, 30, 22, 0, 0, 0, time.UTC)
+	noteHTTPDate(dateHdr(truth), "campus Date header")
+	fixed := truth.Add(2 * time.Minute)
+	devClock = func() time.Time { return fixed }
+	if nowTime().Year() < 2029 {
+		t.Fatalf("precondition: stale offset should push app time years ahead, got %v", nowTime())
+	}
+	noteHTTPDate(dateHdr(fixed), "heartbeat Date header")
+	if d := nowTime().Sub(fixed); d < -time.Second || d > time.Second {
+		t.Fatalf("stale offset kept: app %v vs true %v", nowTime(), fixed)
+	}
+	later := fixed.Add(time.Minute)
+	devClock = func() time.Time { return later }
+	if d := nowTime().Sub(later); d < -time.Second || d > time.Second {
+		t.Fatalf("clock not following device after fix: %v", d)
+	}
+}
+
 func TestNetClockRejectsAbsurd(t *testing.T) {
 	dev := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	netClockReset(t, dev)
