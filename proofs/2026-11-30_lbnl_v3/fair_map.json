@@ -1,0 +1,112 @@
+{
+ "note": "fair map v3 (written 2026-11-30 before any v3 model output): only labels with campus gold support (hvac_or_thermal_issue 24, sensor_fault 36, normal_operation 52 in 2026-11-29 rerun); air-side faults -> hvac_or_thermal_issue; intensity-based critical tiers dropped (data never reaches campus or RTU critical limits) -> faults gold warning, SA bias sensor_fault.",
+ "families": {
+  "SA_temp_bias": {
+   "label": "sensor_fault",
+   "severity": "sensor_fault",
+   "affected_domains": [
+    "hvac"
+   ],
+   "alt_labels": [],
+   "why": "supply-air temperature sensor reads biased (2/4 C)"
+  },
+  "Inc_Eco_SP": {
+   "label": "hvac_or_thermal_issue",
+   "severity": "warning",
+   "affected_domains": [
+    "hvac"
+   ],
+   "alt_labels": [],
+   "why": "economizer changeover setpoint wrong -> wrong outdoor-air fraction"
+  },
+  "OA_damper_stuck": {
+   "label": "hvac_or_thermal_issue",
+   "severity": "warning",
+   "affected_domains": [
+    "hvac"
+   ],
+   "alt_labels": [],
+   "why": "outdoor-air damper stuck (5/10/50/100 %) -> ventilation air wrong"
+  },
+  "condfouling": {
+   "label": "hvac_or_thermal_issue",
+   "severity": "warning",
+   "affected_domains": [
+    "hvac"
+   ],
+   "alt_labels": [
+    "power_load_anomaly"
+   ],
+   "why": "condenser airflow reduced"
+  },
+  "evapfouling": {
+   "label": "hvac_or_thermal_issue",
+   "severity": "warning",
+   "affected_domains": [
+    "hvac"
+   ],
+   "alt_labels": [
+    "power_load_anomaly"
+   ],
+   "why": "evaporator airflow reduced"
+  },
+  "liquidpipe": {
+   "label": "hvac_or_thermal_issue",
+   "severity": "warning",
+   "affected_domains": [
+    "hvac"
+   ],
+   "alt_labels": [
+    "power_load_anomaly"
+   ],
+   "why": "liquid-line restriction"
+  },
+  "suctionpipe": {
+   "label": "hvac_or_thermal_issue",
+   "severity": "warning",
+   "affected_domains": [
+    "hvac"
+   ],
+   "alt_labels": [
+    "power_load_anomaly"
+   ],
+   "why": "suction-line restriction"
+  },
+  "overcharge": {
+   "label": "hvac_or_thermal_issue",
+   "severity": "warning",
+   "affected_domains": [
+    "hvac"
+   ],
+   "alt_labels": [
+    "power_load_anomaly"
+   ],
+   "why": "refrigerant overcharge"
+  },
+  "undercharge": {
+   "label": "hvac_or_thermal_issue",
+   "severity": "warning",
+   "affected_domains": [
+    "hvac"
+   ],
+   "alt_labels": [
+    "power_load_anomaly"
+   ],
+   "why": "refrigerant undercharge"
+  },
+  "ERTU": {
+   "label": "normal_operation",
+   "severity": "normal",
+   "affected_domains": [],
+   "alt_labels": [],
+   "why": "ORNL fault-free (negative control; second half of days only, first half fits thresholds)"
+  },
+  "baseline": {
+   "label": "normal_operation",
+   "severity": "normal",
+   "affected_domains": [],
+   "alt_labels": [],
+   "why": "simulated fault-free (negative control; second half of days only)"
+  }
+ }
+}

@@ -240,16 +240,16 @@ def paper():
     lb = rj(ROOT / LB_RJ)
     sk = rj(ROOT / SK_RJ)["summary"]
     lbt = {r["metric"]: r for r in lb["table"]}
-    lbn = [it(m, f"IIIT-H {r['IIIT-H']} | LBNL {r['LBNL']} | SDH {r['SDH']}", "Step 5 three-column table; LBNL zero-shot, forced flags, role forcing, threshold confound, single-fault sim/lab", LB_MD)
+    lbn = [it(m, f"IIIT-H {r['IIIT-H']} | LBNL {r['LBNL']} | SDH {r['SDH']}", "INVALID v1 LBNL column (adapter artefact, do not cite); forced flags, role forcing, threshold confound, single-fault sim/lab", LB_MD)
            for m, r in lbt.items()]
-    lbn.append(it("Boundary", "escalation pays on the campus it was tuned for; no zero-shot transfer", "Next experiment: small fine-tune on external data", LB_MD))
+    lbn.append(it("Boundary", "NOT established: LBNL v1 INVALID", "Audit 11-30: adapter ~60-70 %, campus cards ~20 %, gold design ~10 % of loss; v2 near zero; v3 (fixed tests) still poor: full path label+severity A 9.0 %, B 14.6-16.0 % (all 144), cheap 0 %; gap real, not pipeline bug; see proofs/2026-11-30_lbnl_v3/RESULTS_V3.md", LB_MD))
     lbn += [
         it("Skip live: normal stories", f"{sk['normal_stories'] - sk['normal_with_incident']}/{sk['normal_stories']} opened no incident", f"Measures 'live incidents only start from a rule flag'; {sk['normal_with_incident']} normal story opened a sensor_fault incident, not skipped", SK_RJ),
-        it("Skip live: skip rule fired", f"{sk['normal_skipped']} times", f"Live saving not shown ({sk['reasoner_s_saved_total_est']} s); {sk['abnormal_skipped_WRONG']} abnormal wrongly skipped; F-024-like story opened a {sk['f024_severity'][0]} incident, not hidden", SK_RJ),
-        it("Skip live: test limitation", f"{sk['abnormal_stories'] - sk['abnormal_with_incident']}/{sk['abnormal_stories']} abnormal stories opened no incident", f"{sk['stories']} stories, {sk['incidents']} incidents; 118-min feed with 4-of-8 gate: inconclusive on the skip", SK_RJ),
+        it("Skip live: skip rule fired", f"{sk['normal_skipped']} times", f"Live saving not shown ({sk['reasoner_s_saved_total_est']} s); {sk['abnormal_skipped_WRONG']} abnormal wrongly skipped; F-024-like story opened a {sk['f024_severity'][0]} incident, not hidden. Code check 2026-11-30: rule status frozen at incident open (engine.go:901, reason.go:532); allNormal (reason.go:1435-1454) fires live only for a one-reading spike/dip back inside limits or a within-limits trend on a no-limit sensor; sustained warnings, criticals and sensor faults never skip. Offline 36 -> 8 % is a windowed-set result, not shown live", SK_RJ),
+        it("Skip live: test limitation", f"{sk['abnormal_stories'] - sk['abnormal_with_incident']}/{sk['abnormal_stories']} abnormal stories opened no incident", f"{sk['stories']} stories, {sk['incidents']} incidents; 118-min feed with 4-of-8 gate: inconclusive on the skip; board test dropped (USB link unstable)", SK_RJ),
     ]
-    b_lbnl = cards("research_paper_lbnl_skiplive", "External validation (LBNL zero-shot) and live skip test (2026-11-30)", lbn, kind="table", sources=[LB_MD, LB_RJ, SK_RJ],
-                   claim="No zero-shot transfer to LBNL; live skip test inconclusive")
+    b_lbnl = cards("research_paper_lbnl_skiplive", "INVALID v1: External validation (LBNL zero-shot) and live skip test (2026-11-30)", lbn, kind="table", sources=[LB_MD, LB_RJ, SK_RJ],
+                   claim="LBNL v1 INVALID (audit 11-30: adapter flagged wrong sensors, campus cards ~20 %, gold design ~10 %); 1.4 % is not evidence of non-transfer; v3 (proofs/2026-11-30_lbnl_v3/RESULTS_V3.md): fixed tests, full path A 9.0 %, B 14.6 % strict / 16.0 % fair, cheap 0 %; SA bias 0 %; false alarm 53-58 %; campus models do not transfer zero-shot to RTU, fine-tune needed. Live skip test inconclusive")
     put("paper", "Paper: when should an edge system escalate to a reasoner?",
         f"Escalation raises both-correct from {pc(co['both'])} to {pc(fo['both'])} (today's app logic); '>= 2 domains' is a good trigger",
         [cards("research_paper_rqs", "Research questions and answers", rqs),
