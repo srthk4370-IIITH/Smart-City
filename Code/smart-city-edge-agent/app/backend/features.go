@@ -292,6 +292,16 @@ type Stats struct {
 }
 
 func ComputeStats(xs []float64, dec int) Stats {
+	// 2026-12-02: an empty window (a re-run of a batched incident whose sensor had no readings) panicked at
+	// make([]float64, n-1) and took the backend down; no readings = no statistics.
+	// A single reading has no shape either (it panicked further down on a negative slice bound).
+	if len(xs) == 0 {
+		return Stats{}
+	}
+	if len(xs) == 1 {
+		v := xs[0]
+		return Stats{Last: v, Mean: v, Min: v, Max: v, SMA1h: v, EMA1h: v, FirstHalf: v, SecondHalf: v, FlatRun: 1, PlateauRun: 1}
+	}
 	dec = effDec(xs, dec) // every caller (rules, post-rules, prompts) judges flat/plateau at the window's real resolution
 	n := len(xs)
 	_, b, r2 := linfit(xs)
